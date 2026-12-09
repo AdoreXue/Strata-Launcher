@@ -6,6 +6,8 @@
       The instance root (/storage/emulated/0/Strata/.minecraft) lives outside the app sandbox, so
       the launcher needs to read it. Requests are granted in system settings, not by a dialog.
     -->
+    <!-- The JRE and the LWJGL pack are downloaded once on first launch, not shipped in the APK. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />

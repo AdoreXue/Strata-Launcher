@@ -1,10 +1,14 @@
 package io.github.adorexue.strata.launcher.di
 
 import android.app.Application
+import android.os.Build
 import io.github.adorexue.strata.launcher.LaunchCoordinator
 import io.github.adorexue.strata.launcher.core.account.AccountStore
+import io.github.adorexue.strata.launcher.core.backend.NativeStrataBackend
 import io.github.adorexue.strata.launcher.core.backend.PlaceholderStrataBackend
+import io.github.adorexue.strata.launcher.core.backend.StrataBackend
 import io.github.adorexue.strata.launcher.core.game.GameDirectory
+import io.github.adorexue.strata.launcher.core.jni.StrataNative
 import io.github.adorexue.strata.launcher.core.runtime.StrataRuntime
 import io.github.adorexue.strata.launcher.core.settings.LauncherSettings
 import io.github.adorexue.strata.launcher.core.settings.SharedPreferencesLauncherSettings
@@ -14,6 +18,7 @@ import io.github.adorexue.strata.launcher.core.versions.VersionRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import java.io.File
 
 /**
  * Process-wide object graph. Deliberately hand-rolled: the launcher stays on plain Android Views,
@@ -45,8 +50,29 @@ class AppContainer(application: Application) {
     }
     val accountStore: AccountStore = AccountStore()
 
+    /** Where the extracted LWJGL pack is expected; its absence only means the pack never shipped. */
+    private val runtimePackRoot: File = File(application.filesDir, "lwjgl/pack")
+
+    /**
+     * The real backend needs the kernel's .so files and a readable instance directory; without
+     * either, the placeholder keeps the UI honest instead of failing at launch time.
+     */
+    private val backend: StrataBackend = if (StrataNative.isAvailable) {
+        NativeStrataBackend(
+            gameDirectory = gameDirectory,
+            nativeLibraryDir = application.applicationInfo.nativeLibraryDir,
+            filesDir = application.filesDir,
+            cacheDir = application.cacheDir,
+            apiLevel = Build.VERSION.SDK_INT,
+            scope = applicationScope,
+            runtimePackRoot = runtimePackRoot,
+        )
+    } else {
+        PlaceholderStrataBackend(applicationScope)
+    }
+
     val runtime: StrataRuntime = StrataRuntime(
-        backend = PlaceholderStrataBackend(applicationScope),
+        backend = backend,
         scope = applicationScope,
     )
 
