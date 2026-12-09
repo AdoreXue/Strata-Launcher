@@ -28,6 +28,17 @@ android {
         jvmTarget = "17"
     }
 
+    /**
+     * LWJGL loads its native libraries by absolute path through java.library.path, which only works
+     * when the .so files exist on disk. That is exactly what legacy packaging guarantees: without it
+     * (extractNativeLibs=false) nativeLibraryDir stays empty and every load fails.
+     */
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

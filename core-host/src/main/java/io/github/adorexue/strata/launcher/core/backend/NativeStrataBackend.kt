@@ -3,6 +3,9 @@ package io.github.adorexue.strata.launcher.core.backend
 import android.util.Log
 import android.view.Surface
 import io.github.adorexue.strata.launcher.core.game.GameDirectory
+import io.github.adorexue.strata.launcher.core.game.LwjglAssetInstaller
+import io.github.adorexue.strata.launcher.core.game.LwjglAssetSource
+import io.github.adorexue.strata.launcher.core.game.LwjglInstallResult
 import io.github.adorexue.strata.launcher.core.game.LwjglPack
 import io.github.adorexue.strata.launcher.core.game.LwjglPackInstaller
 import io.github.adorexue.strata.launcher.core.jni.NativeJvmConfig
@@ -49,7 +52,9 @@ class NativeStrataBackend(
     private val api: StrataJvmApi = StrataNative,
     private val jreInstaller: JreInstaller = JreInstaller(filesDir, cacheDir),
     private val jreSource: JreSource = JreInstaller.DEFAULT_SOURCE,
-    /** Where the extracted `strata-lwjgl-pack` lives; null until the pack ships. */
+    /** LWJGL jars bundled in the APK's assets; the normal path. */
+    private val lwjglAssets: LwjglAssetSource? = null,
+    /** Fallback: a `strata-lwjgl-pack` archive already extracted on disk. */
     private val runtimePackRoot: File? = null,
 ) : StrataBackend {
 
@@ -93,12 +98,11 @@ class NativeStrataBackend(
             report(LaunchStage.PREPARE_JRE, 100)
 
             report(LaunchStage.RESOLVE_LIBRARIES, 0)
-            val pack = readRuntimePack()
-            val nativeDirs = buildList {
-                add(nativeLibraryDir)
-                pack?.let { addAll(copyNatives(it)) }
-            }
-            when (val built = LaunchPlanBuilder.build(normalized, gameDirectory, nativeDirs.joinToString(":"), pack?.jars.orEmpty())) {
+            // Only nativeLibraryDir: the LWJGL .so files are in jniLibs with useLegacyPackaging, so
+            // Android extracts them next to the kernel's own libGL/libglfw. A second directory would
+            // only give LWJGL another place to search and the user another way to fail on device.
+            val runtimeJars = resolveRuntimeJars()
+            when (val built = LaunchPlanBuilder.build(normalized, gameDirectory, nativeLibraryDir, runtimeJars)) {
                 is LaunchPlanBuilder.Result.Ready -> {
                     plan = built.plan
                     built.plan.notes.take(40).forEach { note -> Log.i(TAG, "classpath: " + note) }
@@ -203,6 +207,25 @@ class NativeStrataBackend(
         clearSession()
     }
 
+    /**
+     * The LWJGL module jars, from the APK's assets when the build shipped them, otherwise from an
+     * extracted pack on disk. Empty when neither exists, which leaves the launch to fail with a
+     * plain ClassNotFound instead of a launcher-specific error.
+     */
+    private fun resolveRuntimeJars(): List<File> {
+        val assets = lwjglAssets
+        if (assets != null) {
+            when (val installed = LwjglAssetInstaller.install(assets, File(filesDir, "lwjgl/jars"))) {
+                is LwjglInstallResult.Ready -> {
+                    Log.i(TAG, "LWJGL jars from assets: " + installed.pack.jars.size)
+                    return installed.pack.jars
+                }
+                is LwjglInstallResult.Failed -> Log.w(TAG, "bundled LWJGL jars unusable: " + installed.reason)
+            }
+        }
+        return readRuntimePack()?.jars.orEmpty()
+    }
+
     private fun readRuntimePack(): LwjglPack? {
         val root = runtimePackRoot ?: return null
         val pack = LwjglPackInstaller.read(root)
@@ -212,28 +235,6 @@ class NativeStrataBackend(
         }
         Log.i(TAG, "LWJGL pack " + (pack.version ?: "?") + ": " + pack.jars.size + " jars, " + pack.natives.size + " natives")
         return pack
-    }
-
-    /**
-     * Copies the pack's native libraries into the app's files directory and returns that directory.
-     *
-     * They cannot go into `nativeLibraryDir`: that path belongs to the installed APK and is not
-     * written to at runtime. The kernel receives both directories through java.library.path.
-     */
-    private fun copyNatives(pack: LwjglPack): List<String> {
-        if (pack.natives.isEmpty()) return emptyList()
-        val target = File(filesDir, "natives/" + (pack.version ?: "lwjgl"))
-        if (!target.isDirectory && !target.mkdirs()) {
-            Log.w(TAG, "cannot create " + target.path + " for the LWJGL natives")
-            return emptyList()
-        }
-        for (native in pack.natives) {
-            val destination = File(target, native.name)
-            if (destination.isFile && destination.length() == native.length()) continue
-            runCatching { native.copyTo(destination, overwrite = true) }
-                .onFailure { Log.w(TAG, "cannot copy " + native.name + ": " + it.message) }
-        }
-        return listOf(target.absolutePath)
     }
 
     private fun clearSession() {

@@ -29,6 +29,13 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      # The LWJGL jars (assets) and native libraries (jniLibs) must be on disk before Gradle runs;
+      # their releases may not exist yet, in which case the script only warns.
+      - name: Fetch native assets
+        run: python3 scripts/fetch_native_assets.py
+        env:
+          GH_MIRROR: https://ghfast.top/
+
       - name: Unit tests (core-host)
         run: gradle :core-host:testDebugUnitTest --no-daemon --stacktrace
 

@@ -7,6 +7,7 @@ import io.github.adorexue.strata.launcher.core.account.AccountStore
 import io.github.adorexue.strata.launcher.core.backend.NativeStrataBackend
 import io.github.adorexue.strata.launcher.core.backend.PlaceholderStrataBackend
 import io.github.adorexue.strata.launcher.core.backend.StrataBackend
+import io.github.adorexue.strata.launcher.core.game.AssetManagerLwjglAssetSource
 import io.github.adorexue.strata.launcher.core.game.GameDirectory
 import io.github.adorexue.strata.launcher.core.jni.StrataNative
 import io.github.adorexue.strata.launcher.core.runtime.StrataRuntime
@@ -50,7 +51,13 @@ class AppContainer(application: Application) {
     }
     val accountStore: AccountStore = AccountStore()
 
-    /** Where the extracted LWJGL pack is expected; its absence only means the pack never shipped. */
+    /**
+     * LWJGL module jars ship inside the APK (assets/lwjgl/jars), so a launch does not depend on a
+     * separate download. The on-disk pack is only a fallback for builds that skip that step.
+     */
+    private val lwjglAssets = AssetManagerLwjglAssetSource(application.assets)
+
+    /** Fallback: where an extracted LWJGL pack is expected; its absence only means it never shipped. */
     private val runtimePackRoot: File = File(application.filesDir, "lwjgl/pack")
 
     /**
@@ -65,6 +72,7 @@ class AppContainer(application: Application) {
             cacheDir = application.cacheDir,
             apiLevel = Build.VERSION.SDK_INT,
             scope = applicationScope,
+            lwjglAssets = lwjglAssets,
             runtimePackRoot = runtimePackRoot,
         )
     } else {

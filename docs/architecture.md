@@ -77,7 +77,7 @@ HomeFragment            StrataRuntime        StrataBackend        LaunchProgress
 - 内核侧计划提供可传 `String[] args` 与系统属性（`-Dorg.lwjgl.*`、`java.library.path`、
   `gameDir` 等）的 C ABI 入口 `stratum_jvm_run_main_args`。
 
-### M3 的内核接口（ABI 1.0.0，已定稿）
+### M3 的内核接口（ABI 0.3.0，已定稿）
 
 ```c
 #define STRATUM_LAUNCH_DESC_VERSION 1u
@@ -125,7 +125,7 @@ STRATUM_API stratum_status stratum_jvm_run_main_args(const stratum_launch_desc* 
    commit id 与符号清单后接线）。
 2. 闭环验收：点启动 → 进度页 → 游戏 Surface 出现 → **看到 1.0 主菜单** → 退出码回到启动器。
 
-### 内核 C ABI 导出面（libstrata.so，1.0.0）
+### 内核 C ABI 导出面（libstrata.so，0.3.0）
 
 内核从 0.3.0 起在 `.dynsym` 里直接导出 C ABI（不再只有 `Java_top_next_strata_*`），
 所以启动器的包名不同也能用。加载方式：`System.loadLibrary("strata")`。
@@ -247,7 +247,8 @@ ABI 对调用顺序有硬性要求，所以顺序状态不放给各个调用方�
 | --- | --- |
 | `game/GameDirectory.kt` | 实例根目录的只读视图（`versions/`、`libraries/`、`assets/`）；`instanceIds()` 按版本号倒序，缺 json 且缺客户端 jar 的目录跳过 |
 | `game/VersionManifest.kt` | 解析 `versions/<id>/<id>.json`：`mainClass`、`assetIndex.id`、`libraries[]`（优先 `downloads.artifact.path`，缺失时按 Maven 坐标推导）、`inheritsFrom` |
-| `game/ClasspathBuilder.kt` | 组装 classpath：`libraries/**/*.jar`（按路径排序）→ 客户端 jar → 运行时 jar（LWJGL 放最后），去重、跳过不存在的文件 |
+| `game/ClasspathBuilder.kt` | `resolve` 按 manifest 逐个解析：本地 `libraries/<path>` 在就用；缺文件时按同名 jar 到运行时 jar 里替代；顺序 = 实例 libraries → 替代项 → 客户端 jar → 未被引用的运行时 jar，每步决定写进 `LaunchPlan.notes`。`entries` 保留旧的纯扫描口径给简单用例 |
+| `game/LwjglAssetSource.kt` | 打包进 APK 的 LWJGL：`AssetManagerLwjglAssetSource` 读 `assets/lwjgl/jars`，`LwjglAssetInstaller` 首次启动复制到 `filesDir/lwjgl/jars` 并按 `MANIFEST.json` 校验 size/sha256，标记文件记住清单；`LwjglPackInstaller` 保留为磁盘 pack 的回退 |
 | `game/GameScanner.kt` | 把磁盘状态投影成主页行（加载器由实例 id 推断、模组数 `mods/*.jar`、是否已安装） |
 | `json/Json.kt` | 手写 JSON 解析器，避免为一个 manifest 引入依赖 |
 | `versions/FileVersionRepository.kt` | 在 IO 线程扫描，结果进 `StateFlow`；扫描进行中重复调用直接复用 |
@@ -258,5 +259,24 @@ ABI 对调用顺序有硬性要求，所以顺序状态不放给各个调用方�
 `/storage/emulated/0/Strata/.minecraft`（`GameDirectory.DEFAULT_ROOT_PATH`），目录不存在时主页
 退回占位列表，第一次进入游戏目录后自动切换成真实扫描（`AppContainer` 里二选一）。
 
+### LWJGL 的两种形态：Java jar 进 assets，原生库进 jniLibs
+
+LWJGL 需要六份 Java 模块（lwjgl、lwjgl-glfw、lwjgl-opengl、lwjgl-stb、lwjgl-tinyfd、lwjgl-openal）
+和五份 arm64 原生库（`liblwjgl.so`、`liblwjgl_opengl.so`、`liblwjgl_stb.so`、`liblwjgl_tinyfd.so`、
+`libopenal.so`）。两者去向不同，原因是 Android 的装载语义：
+
+| 产物 | 去向 | 原因 |
+| --- | --- | --- |
+| `.jar` | `app-ui/src/main/assets/lwjgl/jars/`，首次启动复制到 `filesDir/lwjgl/jars` | JVM 的 classpath 只认文件路径，读不了 APK 内的 assets |
+| `.so` | `app-ui/src/main/jniLibs/arm64-v8a/`，`extractNativeLibs=true` | LWJGL 的 `Library.loadNative` 自己按 `java.library.path` 拼绝对路径 `dlopen`；只有 legacy packaging 会把 `.so` 解成 `nativeLibraryDir` 里的真实文件 |
+| 内核的 `libstrata.so` / `libGL.so` / `libglfw.so` | 同一个 `jniLibs/arm64-v8a/` | 同一目录即同一份 `java.library.path`；`org.lwjgl.opengl.libname=libGL.so` 因此落到内核的 GL 层，GLFW 调用落到内核的兼容层 |
+
+于是 `java.library.path` 与 `org.lwjgl.librarypath` **只写 `nativeLibraryDir` 一个目录**，不再有
+`filesDir/natives` 的第二条回退路径：少一条路径就少一类真机迷惑。
+
+两份归档都由 CI 取：`scripts/fetch_native_assets.py` 从 `strata-runtime` 的 release 下载
+`strata-lwjgl-3.3.1-arm64-v8a.zip`（断言 6 个 jar、5 个 `.so`，逐个核对 `MANIFEST.json` 的 size 与
+sha256）与 `strata-native-arm64-v8a.zip`（取 `lib/arm64-v8a/*.so`），直连被卡时走 `ghfast.top`。
+两边的 `.gitignore` 都忽略这两个目录——它们是构建输入，不是源码。
 约束：core-host 只允许调用 Strata 的 C ABI 函数表；插件 ABI 是 `stratum_plugin_query`
 （版本 `1.0.0`），启动器**不** dlsym 插件内部符号，也不直接 `System.loadLibrary` 游戏库。

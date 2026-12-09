@@ -12,3 +12,7 @@ local.properties
 /app-ui/build/
 /core-host/build/
 /overlay/build/
+
+# Fetched from the strata-runtime releases by scripts/fetch_native_assets.py at build time.
+/app-ui/src/main/jniLibs/
+/app-ui/src/main/assets/lwjgl/
