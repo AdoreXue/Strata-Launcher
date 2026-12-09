@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.adorexue.strata.launcher.core"
+    namespace = "com.strata.launcher.core"
     compileSdk = 35
     ndkVersion = libs.versions.ndk.get()
 

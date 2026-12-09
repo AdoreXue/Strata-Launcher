@@ -161,7 +161,7 @@ int32_t resolveAbi() {
 extern "C" {
 
 JNIEXPORT jint JNICALL
-Java_io_github_adorexue_strata_launcher_core_jni_StrataNative_nativeRuntimeInit(
+Java_com_strata_launcher_core_jni_StrataNative_nativeRuntimeInit(
         JNIEnv* env, jobject, jstring nativeLibraryDir, jstring filesDir, jstring cacheDir,
         jint apiLevel) {
     const int32_t resolved = resolveAbi();
@@ -183,7 +183,7 @@ Java_io_github_adorexue_strata_launcher_core_jni_StrataNative_nativeRuntimeInit(
 }
 
 JNIEXPORT jint JNICALL
-Java_io_github_adorexue_strata_launcher_core_jni_StrataNative_nativeRuntimeShutdown(JNIEnv*,
+Java_com_strata_launcher_core_jni_StrataNative_nativeRuntimeShutdown(JNIEnv*,
                                                                                    jobject) {
     Abi& state = abi();
     if (state.runtimeShutdown == nullptr) {
@@ -194,7 +194,7 @@ Java_io_github_adorexue_strata_launcher_core_jni_StrataNative_nativeRuntimeShutd
     return 0;
 }
 
-JNIEXPORT jint JNICALL Java_io_github_adorexue_strata_launcher_core_jni_StrataNative_nativeJvmBoot(
+JNIEXPORT jint JNICALL Java_com_strata_launcher_core_jni_StrataNative_nativeJvmBoot(
         JNIEnv* env, jobject, jstring jreDir, jstring classPath, jobjectArray vmArgs,
         jint maxHeapMb, jint initialHeapMb, jint activeProcessors) {
     const int32_t resolved = resolveAbi();
@@ -219,7 +219,7 @@ JNIEXPORT jint JNICALL Java_io_github_adorexue_strata_launcher_core_jni_StrataNa
 }
 
 JNIEXPORT jint JNICALL
-Java_io_github_adorexue_strata_launcher_core_jni_StrataNative_nativeJvmRunMainArgs(
+Java_com_strata_launcher_core_jni_StrataNative_nativeJvmRunMainArgs(
         JNIEnv* env, jobject, jstring mainClass, jobjectArray argv, jobjectArray propertyKeys,
         jobjectArray propertyValues, jintArray outExitCode) {
     const int32_t resolved = resolveAbi();
@@ -256,7 +256,7 @@ Java_io_github_adorexue_strata_launcher_core_jni_StrataNative_nativeJvmRunMainAr
 }
 
 JNIEXPORT jint JNICALL
-Java_io_github_adorexue_strata_launcher_core_jni_StrataNative_nativeJvmShutdown(JNIEnv*, jobject) {
+Java_com_strata_launcher_core_jni_StrataNative_nativeJvmShutdown(JNIEnv*, jobject) {
     Abi& state = abi();
     if (state.jvmShutdown == nullptr) {
         return 0;
@@ -265,7 +265,7 @@ Java_io_github_adorexue_strata_launcher_core_jni_StrataNative_nativeJvmShutdown(
 }
 
 JNIEXPORT jstring JNICALL
-Java_io_github_adorexue_strata_launcher_core_jni_StrataNative_nativeAbiString(JNIEnv* env, jobject) {
+Java_com_strata_launcher_core_jni_StrataNative_nativeAbiString(JNIEnv* env, jobject) {
     if (resolveAbi() != 0) {
         return nullptr;
     }

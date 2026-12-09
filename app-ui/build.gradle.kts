@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "io.github.adorexue.strata.launcher"
+    namespace = "com.strata.launcher"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "io.github.adorexue.strata.launcher"
+        applicationId = "com.strata.launcher"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

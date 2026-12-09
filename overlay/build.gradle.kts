@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.adorexue.strata.launcher.overlay"
+    namespace = "com.strata.launcher.overlay"
     compileSdk = 35
 
     defaultConfig {

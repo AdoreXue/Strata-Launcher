@@ -23,6 +23,14 @@ Android 上的 Minecraft Java 版启动器前端。它只负责账号、版本�
 | `overlay` | 游戏内悬浮窗：前台服务 + `TYPE_APPLICATION_OVERLAY` + `SurfaceView` + 独立渲染线程 | 不强制方向；游戏结束立即 `removeView` |
 | `strata-runtime` | 外部依赖（另一个仓库），本仓库不实现、不建目录 | 通过 `StrataBackend` 契约驱动 |
 
+## 应用标识
+
+- `applicationId` / `app-ui` 的 `namespace`：`com.strata.launcher`
+- 各模块 namespace：`app-ui` = `com.strata.launcher`、`core-host` = `com.strata.launcher.core`、`overlay` = `com.strata.launcher.overlay`
+- 历史：骨架早期用的是 `io.github.adorexue.strata.launcher`。换成 `com.strata.launcher` 之后那是**另一个 App**，
+  系统不会把它当作升级——装新包前先卸载旧包（两者可以并存，但会各自占一份存储与存档目录权限）。
+- JNI 桥的导出符号由包名决定（`Java_com_strata_launcher_core_jni_StrataNative_*`），改包名必须同步改
+  `core-host/src/main/cpp/strata_jni.cpp`，否则运行期第一次调用 native 方法就是 `UnsatisfiedLinkError`。
 详细设计见 [docs/architecture.md](docs/architecture.md)、[docs/modules.md](docs/modules.md)、[docs/adr/0001-landscape-hosts-views.md](docs/adr/0001-landscape-hosts-views.md)。
 
 ## 构建（只在 CI 上编译）

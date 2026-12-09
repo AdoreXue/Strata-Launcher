@@ -1,0 +1,256 @@
+package com.strata.launcher.core.backend
+
+import android.util.Log
+import android.view.Surface
+import com.strata.launcher.core.game.GameDirectory
+import com.strata.launcher.core.game.LwjglAssetInstaller
+import com.strata.launcher.core.game.LwjglAssetSource
+import com.strata.launcher.core.game.LwjglInstallResult
+import com.strata.launcher.core.game.LwjglPack
+import com.strata.launcher.core.game.LwjglPackInstaller
+import com.strata.launcher.core.jni.NativeJvmConfig
+import com.strata.launcher.core.jni.NativeLaunchDescriptor
+import com.strata.launcher.core.jni.NativeRuntimeConfig
+import com.strata.launcher.core.jni.RunMainResult
+import com.strata.launcher.core.jni.StrataJvmApi
+import com.strata.launcher.core.jni.StrataJvmSession
+import com.strata.launcher.core.jni.StrataNative
+import com.strata.launcher.core.jni.StrataStatus
+import com.strata.launcher.core.jre.JreInstallResult
+import com.strata.launcher.core.jre.JreInstaller
+import com.strata.launcher.core.jre.JreSource
+import com.strata.launcher.core.launch.LaunchPlan
+import com.strata.launcher.core.launch.LaunchPlanBuilder
+import com.strata.launcher.core.model.LaunchConfig
+import com.strata.launcher.core.model.LaunchDescriptor
+import com.strata.launcher.core.model.LaunchStage
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * The real Strata backend: installs the JRE, builds the launch plan, boots one JVM through the JNI
+ * bridge, runs `main` on a worker thread and reports the exit code.
+ *
+ * Every kernel call blocks, so all of them run on [dispatcher]. Only [events] crosses back to the
+ * UI, and it stays low frequency: a handful of emissions per session, never per frame.
+ */
+class NativeStrataBackend(
+    private val gameDirectory: GameDirectory,
+    private val nativeLibraryDir: String,
+    private val filesDir: File,
+    private val cacheDir: File,
+    private val apiLevel: Int,
+    private val scope: CoroutineScope,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val api: StrataJvmApi = StrataNative,
+    private val jreInstaller: JreInstaller = JreInstaller(filesDir, cacheDir),
+    private val jreSource: JreSource = JreInstaller.DEFAULT_SOURCE,
+    /** LWJGL jars bundled in the APK's assets; the normal path. */
+    private val lwjglAssets: LwjglAssetSource? = null,
+    /** Fallback: a `strata-lwjgl-pack` archive already extracted on disk. */
+    private val runtimePackRoot: File? = null,
+) : StrataBackend {
+
+    private val session = StrataJvmSession(api)
+    private val eventBus = MutableSharedFlow<BackendEvent>(extraBufferCapacity = 16)
+
+    @Volatile private var plan: LaunchPlan? = null
+    @Volatile private var launchConfig: LaunchConfig? = null
+    @Volatile private var jreDir: File? = null
+
+    override val events: Flow<BackendEvent> = eventBus.asSharedFlow()
+
+    override suspend fun prepare(config: LaunchConfig, report: (LaunchStage, Int) -> Unit): Boolean =
+        withContext(dispatcher) {
+            val normalized = config.normalized()
+            launchConfig = normalized
+
+            report(LaunchStage.VERIFY_FILES, 0)
+            if (!normalized.isValid()) {
+                publish(BackendEvent.Failed("launch config is incomplete"))
+                return@withContext false
+            }
+            if (!gameDirectory.hasInstance(normalized.versionId)) {
+                publish(BackendEvent.Failed("instance ${normalized.versionId} is not installed"))
+                return@withContext false
+            }
+            report(LaunchStage.VERIFY_FILES, 100)
+
+            report(LaunchStage.PREPARE_JRE, 0)
+            val installed = jreInstaller.install(jreSource) { percent ->
+                report(LaunchStage.PREPARE_JRE, percent.coerceIn(0, 100))
+            }
+            val resolvedJre = when (installed) {
+                is JreInstallResult.Ready -> installed.jreDir
+                is JreInstallResult.Failed -> {
+                    publish(BackendEvent.Failed("JRE install failed (${installed.reason.name}): ${installed.detail}"))
+                    return@withContext false
+                }
+            }
+            jreDir = resolvedJre
+            report(LaunchStage.PREPARE_JRE, 100)
+
+            report(LaunchStage.RESOLVE_LIBRARIES, 0)
+            // Only nativeLibraryDir: the LWJGL .so files are in jniLibs with useLegacyPackaging, so
+            // Android extracts them next to the kernel's own libGL/libglfw. A second directory would
+            // only give LWJGL another place to search and the user another way to fail on device.
+            val runtimeJars = resolveRuntimeJars()
+            when (val built = LaunchPlanBuilder.build(normalized, gameDirectory, nativeLibraryDir, runtimeJars)) {
+                is LaunchPlanBuilder.Result.Ready -> {
+                    plan = built.plan
+                    built.plan.notes.take(40).forEach { note -> Log.i(TAG, "classpath: " + note) }
+                    report(LaunchStage.RESOLVE_LIBRARIES, 100)
+                    true
+                }
+                is LaunchPlanBuilder.Result.Unavailable -> {
+                    publish(BackendEvent.Failed(built.reason))
+                    false
+                }
+            }
+        }
+
+    override fun startSession(config: LaunchConfig) {
+        // The VM is created when the surface arrives: booting earlier would build a JVM with nothing
+        // to draw into if the progress activity is torn down first.
+        launchConfig = config.normalized()
+    }
+
+    override fun attachSurface(surface: Surface) {
+        // The surface itself is handed to the kernel's presenter; here it only marks the point where
+        // a booted VM can draw, and therefore where `main` may start.
+        beginSession()
+    }
+
+    override fun detachSurface() {
+        // The kernel owns the surface; losing it does not by itself end the session.
+    }
+
+    override fun runMain(descriptor: LaunchDescriptor): Int {
+        val result = session.runMain(
+            NativeLaunchDescriptor(
+                mainClass = descriptor.mainClass,
+                argv = descriptor.argv,
+                properties = descriptor.properties,
+            ),
+        )
+        if (result.status != StrataStatus.OK) {
+            throw IllegalStateException(
+                "stratum_jvm_run_main_args: ${StrataStatus.describe(result.status)}",
+            )
+        }
+        return result.exitCode
+    }
+
+    override fun shutdown() {
+        scope.launch(dispatcher) {
+            session.shutdown()
+            clearSession()
+        }
+    }
+
+    /** Surface-free half of [attachSurface], so the workflow can be unit-tested. */
+    internal fun beginSession() {
+        val readyPlan = plan ?: return failed("attachSurface before prepare")
+        val readyJre = jreDir ?: return failed("JRE is not installed")
+        val config = launchConfig ?: return failed("no launch config")
+        publish(BackendEvent.SurfaceAccepted)
+        scope.launch(dispatcher) { runSession(config, readyPlan, readyJre) }
+    }
+
+    private suspend fun runSession(config: LaunchConfig, readyPlan: LaunchPlan, jre: File) {
+        val runtimeStatus = session.ensureRuntime(
+            NativeRuntimeConfig(
+                nativeLibraryDir = nativeLibraryDir,
+                filesDir = filesDir.absolutePath,
+                cacheDir = cacheDir.absolutePath,
+                apiLevel = apiLevel,
+            ),
+        )
+        if (runtimeStatus != StrataStatus.OK) {
+            failed("stratum_runtime_init: ${StrataStatus.describe(runtimeStatus)}")
+            return
+        }
+        val bootStatus = session.boot(
+            NativeJvmConfig(
+                jreDir = jre.absolutePath,
+                classPath = readyPlan.classPath,
+                maxHeapMb = config.memoryMegabytes,
+                initialHeapMb = config.memoryMegabytes / 2,
+            ),
+        )
+        if (bootStatus != StrataStatus.OK) {
+            failed("stratum_jvm_boot: ${StrataStatus.describe(bootStatus)}")
+            session.shutdown()
+            clearSession()
+            return
+        }
+        val result: RunMainResult = session.runMain(
+            NativeLaunchDescriptor(
+                mainClass = readyPlan.descriptor.mainClass,
+                argv = readyPlan.descriptor.argv,
+                properties = readyPlan.descriptor.properties,
+            ),
+        )
+        if (result.status == StrataStatus.OK) {
+            publish(BackendEvent.SessionEnded(result.exitCode))
+        } else {
+            failed("stratum_jvm_run_main_args: ${StrataStatus.describe(result.status)}")
+        }
+        session.shutdown()
+        clearSession()
+    }
+
+    /**
+     * The LWJGL module jars, from the APK's assets when the build shipped them, otherwise from an
+     * extracted pack on disk. Empty when neither exists, which leaves the launch to fail with a
+     * plain ClassNotFound instead of a launcher-specific error.
+     */
+    private fun resolveRuntimeJars(): List<File> {
+        val assets = lwjglAssets
+        if (assets != null) {
+            when (val installed = LwjglAssetInstaller.install(assets, File(filesDir, "lwjgl/jars"))) {
+                is LwjglInstallResult.Ready -> {
+                    Log.i(TAG, "LWJGL jars from assets: " + installed.pack.jars.size)
+                    return installed.pack.jars
+                }
+                is LwjglInstallResult.Failed -> Log.w(TAG, "bundled LWJGL jars unusable: " + installed.reason)
+            }
+        }
+        return readRuntimePack()?.jars.orEmpty()
+    }
+
+    private fun readRuntimePack(): LwjglPack? {
+        val root = runtimePackRoot ?: return null
+        val pack = LwjglPackInstaller.read(root)
+        if (!pack.isUsable) {
+            Log.w(TAG, "LWJGL pack at " + root.path + " has no jars; the launch will likely fail on ClassNotFound")
+            return null
+        }
+        Log.i(TAG, "LWJGL pack " + (pack.version ?: "?") + ": " + pack.jars.size + " jars, " + pack.natives.size + " natives")
+        return pack
+    }
+
+    private fun clearSession() {
+        plan = null
+        jreDir = null
+    }
+
+    private fun failed(message: String) {
+        publish(BackendEvent.Failed(message))
+    }
+
+    private fun publish(event: BackendEvent) {
+        eventBus.tryEmit(event)
+    }
+
+    private companion object {
+        const val TAG = "StrataBackend"
+    }
+}
