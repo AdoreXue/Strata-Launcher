@@ -1,6 +1,7 @@
 package io.github.adorexue.strata.launcher.core.game
 
 import io.github.adorexue.strata.launcher.core.json.Json
+import io.github.adorexue.strata.launcher.core.json.JsonValue
 import io.github.adorexue.strata.launcher.core.json.asArray
 import io.github.adorexue.strata.launcher.core.json.asObject
 import io.github.adorexue.strata.launcher.core.json.asString
@@ -61,7 +62,7 @@ data class VersionManifest(
             )
         }
 
-        private fun readLibrary(entry: Map<String, io.github.adorexue.strata.launcher.core.json.JsonValue>): LibraryEntry? {
+        private fun readLibrary(entry: Map<String, JsonValue>): LibraryEntry? {
             val name = entry["name"].asString().orEmpty()
             val path = entry["downloads"]?.get("artifact")?.get("path").asString()?.takeIf { it.isNotBlank() }
                 ?: mavenPath(name)
