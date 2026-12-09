@@ -9,6 +9,7 @@ enum class SettingsCategory(@StringRes val titleRes: Int) {
     MEMORY(R.string.settings_category_memory),
     RENDERER(R.string.settings_category_renderer),
     OVERLAY(R.string.settings_category_overlay),
+    STORAGE(R.string.settings_category_storage),
 }
 
 data class SettingsCategoryRow(

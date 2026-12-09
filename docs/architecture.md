@@ -125,6 +125,71 @@ STRATUM_API stratum_status stratum_jvm_run_main_args(const stratum_launch_desc* 
    commit id 与符号清单后接线）。
 2. 闭环验收：点启动 → 进度页 → 游戏 Surface 出现 → **看到 1.0 主菜单** → 退出码回到启动器。
 
+### 内核 C ABI 导出面（libstrata.so，1.0.0）
+
+内核从 0.3.0 起在 `.dynsym` 里直接导出 C ABI（不再只有 `Java_top_next_strata_*`），
+所以启动器的包名不同也能用。加载方式：`System.loadLibrary("strata")`。
+
+导出符号：`stratum_runtime_init` / `stratum_runtime_shutdown` / `stratum_runtime_caps` /
+`stratum_jvm_boot` / `stratum_jvm_run_main` / `stratum_jvm_run_main_args` /
+`stratum_jvm_get_info` / `stratum_jvm_shutdown` / `stratum_runtime_abi_string`（返回 `"0.3.0"`）。
+
+调用顺序：`stratum_runtime_init`（一次）→ `stratum_jvm_boot`（一次，classpath 在这里定死）→
+`stratum_jvm_run_main_args`（可多次；同一进程里要重新启动，需先 `stratum_jvm_shutdown` 再 boot）。
+
+`stratum_status`：0 成功；负数码 `-1` invalid_arg、`-2` not_initialized、`-3` already_initialized、
+`-4` unsupported、`-5` io、`-7` abi_mismatch、`-9` platform、`-12` invalid_handle。
+退出码只走 `*out_exit_code`。
+
+```c
+typedef struct stratum_runtime_config {   /* sizeof = 48 */
+    uint32_t size;                  /* 必须填 sizeof */
+    const char* native_library_dir; /* APK nativeLibraryDir */
+    const char* files_dir;
+    const char* cache_dir;
+    int32_t api_level;              /* Build.VERSION.SDK_INT */
+    stratum_log_fn log_sink;        /* 可 NULL，走 android log */
+} stratum_runtime_config;
+
+typedef struct stratum_jvm_config {       /* sizeof = 48 */
+    uint32_t size;
+    const char* jre_dir;            /* 解压后的 JRE 根目录 */
+    const char* class_path;         /* -Djava.class.path，可 NULL */
+    char* const* vm_args;           /* 额外 -X/-D，可 NULL */
+    uint32_t vm_arg_count;
+    int32_t max_heap_mb;            /* <=0 用 JVM 默认 */
+    int32_t initial_heap_mb;
+    int32_t active_processors;
+} stratum_jvm_config;
+
+typedef struct stratum_caps {             /* sizeof = 340 */
+    uint32_t size;
+    int32_t api_level, has_adpf, gl_es_major, gl_es_minor;
+    char renderer[128];
+    char vendor[128];
+    char gl_version[64];
+} stratum_caps;
+```
+
+（`stratum_launch_desc` 见上节，sizeof = 56。）
+
+启动器侧的对齐要点：
+
+| 项 | 约定 |
+| --- | --- |
+| 库 | `libstrata.so` 随 APK 的 `jniLibs` 提供；`System.loadLibrary("strata")` 在 `core-host` 内完成，`app-ui` 不碰 |
+| 桥接 | 自建薄 JNI 层（`core-host/src/main/cpp`）：`dlsym` 取 C ABI 函数指针，避免在不同包名下依赖 JNI 命名 |
+| 属性 | 内核只按调用方给的值 `System.setProperty`，不猜默认值；`java.library.path`、`org.lwjgl.librarypath`、`org.lwjgl.opengl.libname`、`java.io.tmpdir` 全部由启动器填 |
+| JRE | 当前没有内核侧通用提取器：启动器需把 JRE 解压到 `filesDir` 下固定目录再传 `jre_dir`，失败要有可读错误 |
+
+### 存储访问
+
+实例根 `/storage/emulated/0/Strata/.minecraft` 在应用沙箱外：清单声明
+`MANAGE_EXTERNAL_STORAGE`（Android 11+）与 `READ/WRITE_EXTERNAL_STORAGE`（`maxSdkVersion` 32 / 29）。
+设置页「存储访问」分类显示实例目录与授权状态，并通过
+`ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION` → `ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION`
+→ 应用详情页逐级降级打开；API 26–29 走传统运行时权限。未授权时主页停在占位列表。
+
 ### 实例扫描与 classpath（已落地）
 
 内核侧对 classpath 位置已定案：**它不属于 `stratum_launch_desc`**，而在 `stratum_jvm_config` 的

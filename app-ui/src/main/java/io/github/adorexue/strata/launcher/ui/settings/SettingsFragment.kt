@@ -7,6 +7,7 @@ import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
@@ -48,6 +49,17 @@ class SettingsFragment : Fragment() {
     private var selectedCategory: SettingsCategory = SettingsCategory.JAVA
     private var suppressCallbacks = false
 
+    /** Only used below API 30; newer versions go through the "all files access" system screen. */
+    private val storagePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        val target = viewBinding ?: return@registerForActivityResult
+        updateStorageState(target)
+        if (!StorageAccess.isGranted(requireContext())) {
+            requireContext().toast(getString(R.string.settings_storage_grant_denied))
+        }
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -66,6 +78,7 @@ class SettingsFragment : Fragment() {
         applyCategoryVisibility()
 
         bindControls()
+        updateStorageState(binding)
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -76,8 +89,11 @@ class SettingsFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        // The user may have returned from the system overlay permission screen.
-        viewBinding?.let(::updateOverlayPermissionState)
+        // The user may have returned from the overlay or storage permission screens.
+        viewBinding?.let { target ->
+            updateOverlayPermissionState(target)
+            updateStorageState(target)
+        }
     }
 
     override fun onDestroyView() {
@@ -122,6 +138,8 @@ class SettingsFragment : Fragment() {
         }
 
         binding.overlayGrant.setOnClickListener { requestOverlayPermission() }
+
+        binding.storageGrant.setOnClickListener { requestStorageAccess() }
     }
 
     private fun render(snapshot: LauncherSettingsSnapshot) {
@@ -145,6 +163,7 @@ class SettingsFragment : Fragment() {
 
         suppressCallbacks = false
         updateOverlayPermissionState(binding)
+        updateStorageState(binding)
     }
 
     /** The slider only accepts values aligned to its step, so stored values are snapped first. */
@@ -171,6 +190,7 @@ class SettingsFragment : Fragment() {
         binding.cardMemory.isVisible = selectedCategory == SettingsCategory.MEMORY
         binding.cardRenderer.isVisible = selectedCategory == SettingsCategory.RENDERER
         binding.cardOverlay.isVisible = selectedCategory == SettingsCategory.OVERLAY
+        binding.cardStorage.isVisible = selectedCategory == SettingsCategory.STORAGE
     }
 
     private fun updateOverlayPermissionState(target: FragmentSettingsBinding) {
@@ -179,6 +199,27 @@ class SettingsFragment : Fragment() {
         target.overlayGrant.text = getString(
             if (granted) R.string.settings_overlay_granted else R.string.settings_overlay_grant,
         )
+    }
+
+    private fun updateStorageState(target: FragmentSettingsBinding) {
+        val granted = StorageAccess.isGranted(requireContext())
+        target.storageStatus.text = getString(
+            if (granted) R.string.settings_storage_status_granted else R.string.settings_storage_status_missing,
+        )
+        target.storagePath.text = appContainer.gameDirectory.root.absolutePath
+        target.storageGrant.isEnabled = !granted
+    }
+
+    private fun requestStorageAccess() {
+        val context = context ?: return
+        if (StorageAccess.isGranted(context)) return
+        if (!StorageAccess.usesAllFilesAccess()) {
+            storagePermissionLauncher.launch(StorageAccess.legacyPermissions())
+            return
+        }
+        if (!StorageAccess.openAllFilesAccessSettings(context)) {
+            context.toast(getString(R.string.settings_storage_grant_missing))
+        }
     }
 
     private fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(requireContext())

@@ -70,6 +70,15 @@
     <string name="settings_overlay_granted">已获得悬浮窗权限</string>
     <string name="settings_overlay_grant_missing">无法打开悬浮窗权限设置</string>
 
+    <string name="settings_category_storage">存储访问</string>
+    <string name="settings_storage_desc">启动器需要读取手机存储中的实例目录；Android 11 起必须授予「所有文件访问」，否则只能看到占位列表。</string>
+    <string name="settings_storage_path_label">实例目录</string>
+    <string name="settings_storage_status_granted">已授权</string>
+    <string name="settings_storage_status_missing">未授权</string>
+    <string name="settings_storage_grant">授予所有文件访问</string>
+    <string name="settings_storage_grant_denied">未获得授权，主页仍显示占位列表</string>
+    <string name="settings_storage_grant_missing">无法打开授权页面，请在系统设置中手动授予</string>
+
     <string name="launch_title">正在启动</string>
     <string name="launch_stage_verify_files">校验游戏文件</string>
     <string name="launch_stage_resolve_libraries">解析依赖库</string>
