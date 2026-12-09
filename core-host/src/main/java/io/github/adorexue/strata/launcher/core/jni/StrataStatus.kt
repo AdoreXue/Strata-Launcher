@@ -9,8 +9,12 @@ object StrataStatus {
     const val ALREADY_INITIALIZED = -3
     const val UNSUPPORTED = -4
     const val IO = -5
+    const val OUT_OF_MEMORY = -6
     const val ABI_MISMATCH = -7
+    const val STALE_HANDLE = -8
     const val PLATFORM = -9
+    const val PLUGIN_REJECTED = -10
+    const val TIMEOUT = -11
     const val INVALID_HANDLE = -12
 
     /** `libstrata.so` is missing from the APK; the runtime has not been shipped in this build. */
@@ -26,8 +30,12 @@ object StrataStatus {
         ALREADY_INITIALIZED -> "runtime already initialized"
         UNSUPPORTED -> "unsupported"
         IO -> "io error"
+        OUT_OF_MEMORY -> "out of memory"
         ABI_MISMATCH -> "abi mismatch"
+        STALE_HANDLE -> "stale handle"
         PLATFORM -> "platform error"
+        PLUGIN_REJECTED -> "plugin rejected"
+        TIMEOUT -> "timeout"
         INVALID_HANDLE -> "invalid handle"
         LIBRARY_MISSING -> "libstrata.so is not in this build"
         SYMBOL_MISSING -> "libstrata.so does not export the stratum_* symbols"

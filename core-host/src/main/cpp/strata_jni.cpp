@@ -13,11 +13,20 @@
 #include <string>
 #include <vector>
 
-#include "strata_abi.h"
+/* The kernel's own published header, copied verbatim from
+ * strata-runtime/include/strata/. Do not invent fields here: sizeof() is part of the
+ * ABI contract and the asserts below fail the build if the copy drifts. */
+#include <strata/strata.h>
 
 #define LOG_TAG "StrataJni"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+/* Sizes the kernel validates against the struct_size / size fields we send. */
+static_assert(sizeof(stratum_runtime_config) == 48, "stratum_runtime_config layout drifted");
+static_assert(sizeof(stratum_jvm_config) == 48, "stratum_jvm_config layout drifted");
+static_assert(sizeof(stratum_launch_desc) == 56, "stratum_launch_desc layout drifted");
+static_assert(sizeof(stratum_caps) == 340, "stratum_caps layout drifted");
 
 namespace {
 

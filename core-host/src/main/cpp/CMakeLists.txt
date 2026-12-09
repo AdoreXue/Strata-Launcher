@@ -6,6 +6,7 @@ project(strata_jni CXX)
 add_library(strata_jni SHARED strata_jni.cpp)
 
 target_compile_features(strata_jni PRIVATE cxx_std_17)
+target_include_directories(strata_jni PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(strata_jni PRIVATE -Wall -Wextra)
 
 find_library(log_library log)
