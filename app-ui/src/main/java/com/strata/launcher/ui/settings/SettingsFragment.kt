@@ -22,6 +22,7 @@ import com.strata.launcher.core.model.RendererPath
 import com.strata.launcher.core.settings.LauncherSettingsSnapshot
 import com.strata.launcher.databinding.FragmentSettingsBinding
 import com.strata.launcher.di.AppContainer
+import com.strata.launcher.ui.common.LaunchLogSharer
 import com.strata.launcher.ui.common.toast
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -140,6 +141,13 @@ class SettingsFragment : Fragment() {
         binding.overlayGrant.setOnClickListener { requestOverlayPermission() }
 
         binding.storageGrant.setOnClickListener { requestStorageAccess() }
+
+        binding.traceSwitch.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressCallbacks) return@setOnCheckedChangeListener
+            viewModel.setLaunchTraceEnabled(isChecked)
+        }
+
+        binding.exportLog.setOnClickListener { shareLatestLog() }
     }
 
     private fun render(snapshot: LauncherSettingsSnapshot) {
@@ -160,6 +168,7 @@ class SettingsFragment : Fragment() {
             if (snapshot.rendererPath == RendererPath.PATH_B) R.id.renderer_path_b else R.id.renderer_path_a,
         )
         binding.overlaySwitch.isChecked = snapshot.overlayEnabled
+        binding.traceSwitch.isChecked = snapshot.launchTraceEnabled
 
         suppressCallbacks = false
         updateOverlayPermissionState(binding)
@@ -219,6 +228,20 @@ class SettingsFragment : Fragment() {
         }
         if (!StorageAccess.openAllFilesAccessSettings(context)) {
             context.toast(getString(R.string.settings_storage_grant_missing))
+        }
+    }
+
+    /** "Export log" hands the newest trace to the share sheet; nothing leaves the device by itself. */
+    private fun shareLatestLog() {
+        val context = requireContext()
+        val trace = appContainer.launchTrace
+        if (!LaunchLogSharer.hasLogs(trace)) {
+            context.toast(getString(R.string.settings_trace_export_empty))
+            return
+        }
+        if (!LaunchLogSharer.share(context, trace)) {
+            val name = LaunchLogSharer.latestFile(trace)?.name.orEmpty()
+            context.toast(getString(R.string.settings_trace_export_failed, name))
         }
     }
 

@@ -21,6 +21,7 @@ import com.strata.launcher.core.jre.JreInstaller
 import com.strata.launcher.core.jre.JreSource
 import com.strata.launcher.core.launch.LaunchPlan
 import com.strata.launcher.core.launch.LaunchPlanBuilder
+import com.strata.launcher.core.log.LaunchTrace
 import com.strata.launcher.core.model.LaunchConfig
 import com.strata.launcher.core.model.LaunchDescriptor
 import com.strata.launcher.core.model.LaunchStage
@@ -56,7 +57,13 @@ class NativeStrataBackend(
     private val lwjglAssets: LwjglAssetSource? = null,
     /** Fallback: a `strata-lwjgl-pack` archive already extracted on disk. */
     private val runtimePackRoot: File? = null,
+    /** Launch trace: every native call and status is recorded, because a silent failure is useless. */
+    private val trace: LaunchTrace? = null,
 ) : StrataBackend {
+
+    /** True between SurfaceAccepted and the end of the session; [shutdown] reports the end. */
+    @Volatile
+    private var sessionActive: Boolean = false
 
     private val session = StrataJvmSession(api)
     private val eventBus = MutableSharedFlow<BackendEvent>(extraBufferCapacity = 16)
@@ -71,6 +78,7 @@ class NativeStrataBackend(
         withContext(dispatcher) {
             val normalized = config.normalized()
             launchConfig = normalized
+            trace?.log(TAG, "prepare: version=" + normalized.versionId + " memoryMb=" + normalized.memoryMegabytes)
 
             report(LaunchStage.VERIFY_FILES, 0)
             if (!normalized.isValid()) {
@@ -95,6 +103,7 @@ class NativeStrataBackend(
                 }
             }
             jreDir = resolvedJre
+            trace?.log(TAG, "JRE ready at " + resolvedJre.absolutePath)
             report(LaunchStage.PREPARE_JRE, 100)
 
             report(LaunchStage.RESOLVE_LIBRARIES, 0)
@@ -105,6 +114,14 @@ class NativeStrataBackend(
             when (val built = LaunchPlanBuilder.build(normalized, gameDirectory, nativeLibraryDir, runtimeJars)) {
                 is LaunchPlanBuilder.Result.Ready -> {
                     plan = built.plan
+                    trace?.log(
+                        TAG,
+                        "plan ready: main=" + built.plan.descriptor.mainClass +
+                            " argv=" + built.plan.descriptor.argv.size +
+                            " props=" + built.plan.descriptor.properties.size +
+                            " classpathEntries=" + built.plan.classPathEntryCount +
+                            " assetIndex=" + built.plan.assetIndexId,
+                    )
                     built.plan.notes.take(40).forEach { note -> Log.i(TAG, "classpath: " + note) }
                     report(LaunchStage.RESOLVE_LIBRARIES, 100)
                     true
@@ -149,9 +166,15 @@ class NativeStrataBackend(
     }
 
     override fun shutdown() {
+        val hadSession = sessionActive
+        sessionActive = false
+        trace?.log(TAG, "shutdown requested (session active=" + hadSession + ")")
         scope.launch(dispatcher) {
             session.shutdown()
             clearSession()
+            // Report the end even when the kernel never reached main: otherwise the state machine
+            // would stay in Running and refuse every later launch.
+            if (hadSession) publish(BackendEvent.SessionEnded(STOPPED_EXIT_CODE))
         }
     }
 
@@ -160,11 +183,14 @@ class NativeStrataBackend(
         val readyPlan = plan ?: return failed("attachSurface before prepare")
         val readyJre = jreDir ?: return failed("JRE is not installed")
         val config = launchConfig ?: return failed("no launch config")
+        sessionActive = true
+        trace?.log(TAG, "surface accepted; starting the session for " + config.versionId)
         publish(BackendEvent.SurfaceAccepted)
         scope.launch(dispatcher) { runSession(config, readyPlan, readyJre) }
     }
 
     private suspend fun runSession(config: LaunchConfig, readyPlan: LaunchPlan, jre: File) {
+        attachNativeLog()
         val runtimeStatus = session.ensureRuntime(
             NativeRuntimeConfig(
                 nativeLibraryDir = nativeLibraryDir,
@@ -177,6 +203,7 @@ class NativeStrataBackend(
             failed("stratum_runtime_init: ${StrataStatus.describe(runtimeStatus)}")
             return
         }
+        trace?.log(TAG, "stratum_runtime_init -> " + StrataStatus.describe(runtimeStatus) + " abi=" + api.abiVersion())
         val bootStatus = session.boot(
             NativeJvmConfig(
                 jreDir = jre.absolutePath,
@@ -184,6 +211,12 @@ class NativeStrataBackend(
                 maxHeapMb = config.memoryMegabytes,
                 initialHeapMb = config.memoryMegabytes / 2,
             ),
+        )
+        trace?.log(
+            TAG,
+            "stratum_jvm_boot -> " + StrataStatus.describe(bootStatus) +
+                " jre=" + jre.absolutePath +
+                " maxHeapMb=" + config.memoryMegabytes,
         )
         if (bootStatus != StrataStatus.OK) {
             failed("stratum_jvm_boot: ${StrataStatus.describe(bootStatus)}")
@@ -198,6 +231,7 @@ class NativeStrataBackend(
                 properties = readyPlan.descriptor.properties,
             ),
         )
+        trace?.log(TAG, "stratum_jvm_run_main_args -> " + StrataStatus.describe(result.status) + " exit=" + result.exitCode)
         if (result.status == StrataStatus.OK) {
             publish(BackendEvent.SessionEnded(result.exitCode))
         } else {
@@ -237,12 +271,21 @@ class NativeStrataBackend(
         return pack
     }
 
+    /** Points the kernel log sink at the current trace file so native lines land beside ours. */
+    private fun attachNativeLog() {
+        val file = trace?.currentFile() ?: return
+        val status = api.startFileLog(file.absolutePath)
+        if (status != 0) Log.w(TAG, "kernel log sink refused " + file.absolutePath + ": " + StrataStatus.describe(status))
+    }
+
     private fun clearSession() {
         plan = null
         jreDir = null
+        sessionActive = false
     }
 
     private fun failed(message: String) {
+        trace?.log(TAG, "failed: " + message)
         publish(BackendEvent.Failed(message))
     }
 
@@ -252,5 +295,6 @@ class NativeStrataBackend(
 
     private companion object {
         const val TAG = "StrataBackend"
+        const val STOPPED_EXIT_CODE = -1
     }
 }

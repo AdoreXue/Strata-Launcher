@@ -68,7 +68,10 @@ class LaunchProgressActivity : AppCompatActivity() {
         }
 
         binding.launchVersion.text = intent.getStringExtra(EXTRA_VERSION_NAME).orEmpty()
-        binding.launchCancel.setOnClickListener { viewModel.requestStop() }
+        binding.launchCancel.setOnClickListener {
+            viewModel.cancelSession()
+            finish()
+        }
         binding.resultBack.setOnClickListener {
             viewModel.reset()
             finish()
@@ -77,7 +80,9 @@ class LaunchProgressActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (!viewModel.state.value.isActive) viewModel.reset()
+                // Leaving the screen must not leave a half-prepared session behind: it would keep
+                // the runtime busy and make the next launch look broken.
+                viewModel.cancelSession()
                 finish()
             }
         })
@@ -91,6 +96,11 @@ class LaunchProgressActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         binding.gameSurface.holder.removeCallback(surfaceCallback)
+        // A destroyed screen that still owns an active session is the exact shape of the "launch
+        // does nothing" bug: the runtime stays active and refuses every later request.
+        if (!isChangingConfigurations && viewModel.state.value.isActive) {
+            viewModel.cancelSession()
+        }
         super.onDestroy()
     }
 

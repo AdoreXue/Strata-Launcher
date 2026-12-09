@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Roots the FileProvider may hand to the share sheet. Only launch traces are exposed. -->
+<paths>
+    <files-path name="launch_logs" path="logs/" />
+    <cache-path name="log_exports" path="log_exports/" />
+</paths>

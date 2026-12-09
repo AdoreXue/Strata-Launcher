@@ -9,7 +9,11 @@
 #include <android/log.h>
 #include <dlfcn.h>
 #include <jni.h>
+#include <sys/time.h>
 
+#include <cstdio>
+#include <ctime>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -46,6 +50,67 @@ constexpr const char* kRuntimeLibrary = "libstrata.so";
 /* Bridge-level failures, never returned by the kernel itself. */
 constexpr int32_t kBridgeLibraryMissing = -100;
 constexpr int32_t kBridgeSymbolMissing = -101;
+constexpr int32_t kBridgeInvalidArgument = -102;
+
+/*
+ * Kernel log sink. The kernel logs through a plain function pointer, possibly from its own render or
+ * JVM threads, so the file, the mutex and the flush all live here rather than in Kotlin. Without this
+ * hook every native diagnostic would stop at logcat, which is exactly what made the first device
+ * failure impossible to explain.
+ */
+std::mutex gLogMutex;
+FILE* gLogFile = nullptr;
+
+const char* levelName(int level) {
+    switch (level) {
+        case 2: return "verbose";
+        case 3: return "debug";
+        case 4: return "info";
+        case 5: return "warn";
+        case 6: return "error";
+        default: return "log";
+    }
+}
+
+void kernelLogSink(int level, const char* message) {
+    if (message == nullptr) {
+        return;
+    }
+    /* Keep logcat usable too: a bridge bug must never swallow the only copy of a message. */
+    __android_log_print(level >= 5 ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "StrataKernel", "%s", message);
+    std::lock_guard<std::mutex> guard(gLogMutex);
+    if (gLogFile == nullptr) {
+        return;
+    }
+    struct timeval now {};
+    gettimeofday(&now, nullptr);
+    struct tm localTime {};
+    const time_t seconds = now.tv_sec;
+    localtime_r(&seconds, &localTime);
+    char stamp[32];
+    strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &localTime);
+    fprintf(gLogFile, "%s.%03ld [kernel:%s] %s\n", stamp, static_cast<long>(now.tv_usec / 1000),
+            levelName(level), message);
+    fflush(gLogFile);
+}
+
+int32_t openLogFile(const std::string& path) {
+    if (path.empty()) {
+        return kBridgeInvalidArgument;
+    }
+    std::lock_guard<std::mutex> guard(gLogMutex);
+    if (gLogFile != nullptr) {
+        fflush(gLogFile);
+        fclose(gLogFile);
+        gLogFile = nullptr;
+    }
+    gLogFile = fopen(path.c_str(), "a");
+    if (gLogFile == nullptr) {
+        LOGE("cannot open the launch log at %s", path.c_str());
+        return kBridgeInvalidArgument;
+    }
+    return 0;
+}
 
 struct Abi {
     void* handle = nullptr;
@@ -178,7 +243,8 @@ Java_com_strata_launcher_core_jni_StrataNative_nativeRuntimeInit(
     config.files_dir = files.c_str();
     config.cache_dir = cache.c_str();
     config.api_level = static_cast<int32_t>(apiLevel);
-    config.log_sink = nullptr;
+    /* Non-null even before a trace file exists: the sink itself decides whether it can write. */
+    config.log_sink = &kernelLogSink;
     return abi().runtimeInit(&config);
 }
 
@@ -262,6 +328,11 @@ Java_com_strata_launcher_core_jni_StrataNative_nativeJvmShutdown(JNIEnv*, jobjec
         return 0;
     }
     return state.jvmShutdown();
+}
+
+JNIEXPORT jint JNICALL Java_com_strata_launcher_core_jni_StrataNative_nativeStartFileLog(
+        JNIEnv* env, jobject, jstring path) {
+    return openLogFile(toStd(env, path));
 }
 
 JNIEXPORT jstring JNICALL

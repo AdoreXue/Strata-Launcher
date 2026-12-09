@@ -20,6 +20,9 @@ class LaunchProgressViewModel(private val runtime: StrataRuntime) : ViewModel() 
 
     fun requestStop() = runtime.requestStop()
 
+    /** Cancel the button and the back gesture: end a running session, drop one still preparing. */
+    fun cancelSession() = runtime.cancelSession()
+
     fun reset() = runtime.reset()
 
     companion object {

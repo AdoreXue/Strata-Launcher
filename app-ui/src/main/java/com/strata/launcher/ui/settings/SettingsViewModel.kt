@@ -22,6 +22,8 @@ class SettingsViewModel(private val settings: LauncherSettings) : ViewModel() {
 
     fun setOverlayEnabled(enabled: Boolean) = settings.setOverlayEnabled(enabled)
 
+    fun setLaunchTraceEnabled(enabled: Boolean) = settings.setLaunchTraceEnabled(enabled)
+
     companion object {
         fun factory(settings: LauncherSettings): ViewModelProvider.Factory = viewModelFactory {
             initializer { SettingsViewModel(settings) }

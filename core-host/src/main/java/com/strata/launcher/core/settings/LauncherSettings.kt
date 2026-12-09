@@ -13,6 +13,8 @@ data class LauncherSettingsSnapshot(
     val memoryMegabytes: Int = LaunchConfig.DEFAULT_MEMORY_MB,
     val rendererPath: RendererPath = RendererPath.PATH_A,
     val overlayEnabled: Boolean = false,
+    /** Writes a launch trace file for every attempt; on by default so a failed launch is explainable. */
+    val launchTraceEnabled: Boolean = true,
 )
 
 interface LauncherSettings {
@@ -25,6 +27,8 @@ interface LauncherSettings {
     fun setRendererPath(path: RendererPath)
 
     fun setOverlayEnabled(enabled: Boolean)
+
+    fun setLaunchTraceEnabled(enabled: Boolean)
 }
 
 class SharedPreferencesLauncherSettings(context: Context) : LauncherSettings {
@@ -54,11 +58,17 @@ class SharedPreferencesLauncherSettings(context: Context) : LauncherSettings {
         _state.value = _state.value.copy(overlayEnabled = enabled)
     }
 
+    override fun setLaunchTraceEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_TRACE, enabled).apply()
+        _state.value = _state.value.copy(launchTraceEnabled = enabled)
+    }
+
     private fun read(): LauncherSettingsSnapshot = LauncherSettingsSnapshot(
         javaMajorVersion = prefs.getInt(KEY_JAVA, LaunchConfig.DEFAULT_JAVA_MAJOR),
         memoryMegabytes = prefs.getInt(KEY_MEMORY, LaunchConfig.DEFAULT_MEMORY_MB),
         rendererPath = RendererPath.fromId(prefs.getString(KEY_RENDERER, null)),
         overlayEnabled = prefs.getBoolean(KEY_OVERLAY, false),
+        launchTraceEnabled = prefs.getBoolean(KEY_TRACE, true),
     )
 
     private companion object {
@@ -67,5 +77,6 @@ class SharedPreferencesLauncherSettings(context: Context) : LauncherSettings {
         const val KEY_MEMORY = "memory_megabytes"
         const val KEY_RENDERER = "renderer_path"
         const val KEY_OVERLAY = "overlay_enabled"
+        const val KEY_TRACE = "launch_trace_enabled"
     }
 }

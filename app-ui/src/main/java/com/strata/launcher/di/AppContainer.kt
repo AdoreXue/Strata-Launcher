@@ -2,6 +2,7 @@ package com.strata.launcher.di
 
 import android.app.Application
 import android.os.Build
+import android.os.Environment
 import com.strata.launcher.LaunchCoordinator
 import com.strata.launcher.core.account.AccountStore
 import com.strata.launcher.core.backend.NativeStrataBackend
@@ -10,6 +11,7 @@ import com.strata.launcher.core.backend.StrataBackend
 import com.strata.launcher.core.game.AssetManagerLwjglAssetSource
 import com.strata.launcher.core.game.GameDirectory
 import com.strata.launcher.core.jni.StrataNative
+import com.strata.launcher.core.log.LaunchTrace
 import com.strata.launcher.core.runtime.StrataRuntime
 import com.strata.launcher.core.settings.LauncherSettings
 import com.strata.launcher.core.settings.SharedPreferencesLauncherSettings
@@ -19,6 +21,7 @@ import com.strata.launcher.core.versions.VersionRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -52,6 +55,16 @@ class AppContainer(application: Application) {
     val accountStore: AccountStore = AccountStore()
 
     /**
+     * Launch trace. One file per attempt under files/logs, mirrored to shared storage so the user can
+     * pull it off the phone without adb. The mirror opens only when all-files access is granted; the
+     * private file always works.
+     */
+    val launchTrace: LaunchTrace = LaunchTrace(
+        logDirectory = File(application.filesDir, "logs"),
+        mirrorFile = File(Environment.getExternalStorageDirectory(), "Strata/logs/launcher.log"),
+    ).apply { setEnabled(settings.state.value.launchTraceEnabled) }
+
+    /**
      * LWJGL module jars ship inside the APK (assets/lwjgl/jars), so a launch does not depend on a
      * separate download. The on-disk pack is only a fallback for builds that skip that step.
      */
@@ -74,6 +87,7 @@ class AppContainer(application: Application) {
             scope = applicationScope,
             lwjglAssets = lwjglAssets,
             runtimePackRoot = runtimePackRoot,
+            trace = launchTrace,
         )
     } else {
         PlaceholderStrataBackend(applicationScope)
@@ -82,7 +96,16 @@ class AppContainer(application: Application) {
     val runtime: StrataRuntime = StrataRuntime(
         backend = backend,
         scope = applicationScope,
+        trace = launchTrace,
     )
+
+    init {
+        // The trace follows the settings switch while the process lives, so turning it off in the
+        // settings screen takes effect on the next launch without a restart.
+        applicationScope.launch {
+            settings.state.collect { snapshot -> launchTrace.setEnabled(snapshot.launchTraceEnabled) }
+        }
+    }
 
     val launchCoordinator: LaunchCoordinator = LaunchCoordinator(
         context = application,

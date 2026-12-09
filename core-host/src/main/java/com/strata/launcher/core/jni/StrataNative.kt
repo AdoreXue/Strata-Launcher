@@ -70,6 +70,9 @@ object StrataNative : StrataJvmApi {
 
     override fun jvmShutdown(): Int = guarded { nativeJvmShutdown() }
 
+    /** Attaches the kernel log sink to [path]; the bridge keeps one FILE* per process. */
+    override fun startFileLog(path: String): Int = guarded { nativeStartFileLog(path) }
+
     /** ABI version reported by the runtime, e.g. `"0.3.0"`, or null when unavailable. */
     override fun abiVersion(): String? = if (isAvailable) nativeAbiString() else null
 
@@ -107,6 +110,8 @@ object StrataNative : StrataJvmApi {
     ): Int
 
     private external fun nativeJvmShutdown(): Int
+
+    private external fun nativeStartFileLog(path: String): Int
 
     private external fun nativeAbiString(): String?
 }

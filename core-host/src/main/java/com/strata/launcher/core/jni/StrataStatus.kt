@@ -23,6 +23,9 @@ object StrataStatus {
     /** `libstrata.so` is loaded but does not export the expected C ABI. */
     const val SYMBOL_MISSING = -101
 
+    /** The bridge could not open the launch log file for the kernel log sink. */
+    const val LOG_FILE_UNAVAILABLE = -102
+
     fun describe(status: Int): String = when (status) {
         OK -> "ok"
         INVALID_ARGUMENT -> "invalid argument"
@@ -39,6 +42,7 @@ object StrataStatus {
         INVALID_HANDLE -> "invalid handle"
         LIBRARY_MISSING -> "libstrata.so is not in this build"
         SYMBOL_MISSING -> "libstrata.so does not export the stratum_* symbols"
+        LOG_FILE_UNAVAILABLE -> "the launch log file could not be opened"
         else -> "unknown status $status"
     }
 }

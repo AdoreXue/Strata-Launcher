@@ -25,4 +25,12 @@ interface StrataJvmApi {
 
     /** `stratum_runtime_abi_string`, or null when the library is unavailable. */
     fun abiVersion(): String?
+
+    /**
+     * Points the kernel log sink at [path] so its own lines land in the launcher trace.
+     *
+     * Returns 0 when the bridge opened the file, a negative status otherwise. The default does
+     * nothing and reports success, so test fakes do not have to implement it.
+     */
+    fun startFileLog(path: String): Int = 0
 }

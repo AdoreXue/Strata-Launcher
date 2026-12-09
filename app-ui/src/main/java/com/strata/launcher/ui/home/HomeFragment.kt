@@ -15,6 +15,7 @@ import com.strata.launcher.R
 import com.strata.launcher.StrataApplication
 import com.strata.launcher.core.model.GameVersion
 import com.strata.launcher.core.model.LaunchConfig
+import com.strata.launcher.core.runtime.StrataRuntime
 import com.strata.launcher.databinding.FragmentHomeBinding
 import com.strata.launcher.di.AppContainer
 import com.strata.launcher.ui.common.lastPlayedText
@@ -119,7 +120,16 @@ class HomeFragment : Fragment() {
             rendererPath = settings.rendererPath,
             account = container.accountStore.state.value,
         )
-        container.runtime.launch(config)
-        startActivity(LaunchProgressActivity.intent(requireContext(), version.displayName))
+        when (val outcome = container.runtime.launch(config)) {
+            StrataRuntime.LaunchOutcome.Started ->
+                startActivity(LaunchProgressActivity.intent(requireContext(), version.displayName))
+            is StrataRuntime.LaunchOutcome.Rejected -> {
+                val message = when (outcome.reason) {
+                    StrataRuntime.LaunchRejection.SESSION_RUNNING -> R.string.launch_rejected_running
+                    StrataRuntime.LaunchRejection.INVALID_CONFIG -> R.string.launch_rejected_config
+                }
+                requireContext().toast(getString(message))
+            }
+        }
     }
 }

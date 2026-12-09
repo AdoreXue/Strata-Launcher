@@ -79,6 +79,13 @@
     <string name="settings_storage_grant_denied">未获得授权，主页仍显示占位列表</string>
     <string name="settings_storage_grant_missing">无法打开授权页面，请在系统设置中手动授予</string>
 
+    <string name="settings_trace_switch">记录启动日志</string>
+    <string name="settings_trace_desc">每次启动都会生成一份追踪日志，包含各个阶段与内核返回码。关闭后不再产生新日志。</string>
+    <string name="settings_trace_export">导出启动日志</string>
+    <string name="settings_trace_export_empty">还没有启动日志</string>
+    <string name="settings_trace_export_failed">无法导出日志：%1$s</string>
+    <string name="settings_trace_export_title">分享启动日志</string>
+
     <string name="launch_title">正在启动</string>
     <string name="launch_stage_verify_files">校验游戏文件</string>
     <string name="launch_stage_resolve_libraries">解析依赖库</string>
@@ -90,4 +97,6 @@
     <string name="launch_cancel">取消</string>
     <string name="launch_back">返回主页</string>
     <string name="launch_progress_percent">%1$d%%</string>
+    <string name="launch_rejected_running">游戏已经在运行，请先退出当前会话</string>
+    <string name="launch_rejected_config">启动配置不完整，请检查账户设置</string>
 </resources>
