@@ -3,6 +3,26 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
+/**
+ * Version rule (docs/versioning.md). CI computes the name and the code and hands them over in the
+ * environment; a build without them is a local one and must not pretend to be a numbered CI build,
+ * so it says "<VERSION>-alpha.local" with code 1. Never hard-code the numbers again: the APK has to
+ * keep installing over the previous one.
+ */
+val ciVersionName: String? = providers.environmentVariable("STRATA_VERSION_NAME").orNull
+val ciVersionCode: Int? = providers.environmentVariable("STRATA_VERSION_CODE").orNull?.toIntOrNull()
+
+/** Release line, e.g. 0.1.0. Read here so a local build still shows which line it came from. */
+val releaseLine: String = rootProject.file("VERSION")
+    .takeIf { it.isFile }
+    ?.readText()
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: "0.0.0"
+
+val launcherVersionName: String = ciVersionName ?: "$releaseLine-alpha.local"
+val launcherVersionCode: Int = ciVersionCode ?: 1
+
 android {
     namespace = "com.strata.launcher"
     compileSdk = 35
@@ -11,8 +31,8 @@ android {
         applicationId = "com.strata.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = launcherVersionCode
+        versionName = launcherVersionName
     }
 
     buildFeatures {

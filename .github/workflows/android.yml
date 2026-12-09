@@ -29,6 +29,42 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      # Version rule (docs/versioning.md). VERSION holds x.y.z; VERSION-BASELINE holds the run
+      # number at which the current line started, so the alpha counter is the run number minus it
+      # and nobody edits a counter by hand. versionCode is 10000+run: it only ever grows, so the
+      # phone always accepts the install. A pull request is not a line build at all - it gets
+      # -pr<number> with code 1 so it can never outrank or collide with a main build on a device.
+      - name: Compute version
+        run: |
+          set -euo pipefail
+          base="$(tr -d '[:space:]' < VERSION)"
+          baseline="$(tr -d '[:space:]' < VERSION-BASELINE)"
+          echo "$base" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+            || { echo "::error::VERSION must be x.y.z, got '$base'"; exit 1; }
+          echo "$baseline" | grep -Eq '^[0-9]+$' \
+            || { echo "::error::VERSION-BASELINE must be a number, got '$baseline'"; exit 1; }
+          run="$GITHUB_RUN_NUMBER"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # Code 1 and a tag no line build can produce: a PR APK is a preview, not a release.
+            name="$base-pr${{ github.event.pull_request.number }}"
+            code=1
+          else
+            if [ "$run" -lt "$baseline" ]; then
+              echo "::error::VERSION-BASELINE=$baseline is ahead of run $run; run tools/bump_version.py --new-line after changing VERSION"
+              exit 1
+            fi
+            counter=$((run - baseline))
+            if [ "$counter" -lt 1 ]; then
+              echo "::error::VERSION-BASELINE=$baseline is this very run $run, so the build would be alpha.0; run tools/bump_version.py --new-line after changing VERSION"
+              exit 1
+            fi
+            name="$base-alpha.$counter"
+            code=$((10000 + run))
+          fi
+          echo "STRATA_VERSION_NAME=$name" >> "$GITHUB_ENV"
+          echo "STRATA_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "version: $name ($code) baseline=$baseline run=$run"
+
       # The LWJGL jars (assets) and native libraries (jniLibs) must be on disk before Gradle runs.
       # The kernel releases them separately from this repo, so a missing or drifted pack is fatal:
       # an APK without them cannot start Minecraft, and a silently green build would hide that.
@@ -71,6 +107,13 @@ jobs:
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
           echo "apk: $APK ($(stat -c %s "$APK") bytes)"
           "$AAPT" dump badging "$APK" | grep -E "^(package|application-label|sdkVersion|targetSdkVersion):"
+          # The manifest must carry the version the pipeline computed; a stale value means the
+          # wiring from VERSION to the APK broke, and the phone would refuse the install.
+          "$AAPT" dump badging "$APK" | grep -q "versionCode='${STRATA_VERSION_CODE}'" \
+            || { echo "::error::apk versionCode is not ${STRATA_VERSION_CODE}"; exit 1; }
+          "$AAPT" dump badging "$APK" | grep -q "versionName='${STRATA_VERSION_NAME}'" \
+            || { echo "::error::apk versionName is not ${STRATA_VERSION_NAME}"; exit 1; }
+          echo "version ok: ${STRATA_VERSION_NAME} (${STRATA_VERSION_CODE})"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
