@@ -23,7 +23,13 @@ class AppContainer(application: Application) {
 
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    /** Where the Strata asset/download side stages the instance; the launcher only reads it. */
+    /**
+     * Where the Strata asset/download side stages the instance; the launcher only reads it.
+     *
+     * TODO(strata): the manifest declares MANAGE_EXTERNAL_STORAGE, but until the settings screen
+     * sends the user to the "all files access" toggle, this path is unreadable on Android 11+ and
+     * the home screen stays on placeholder rows. Add that entry before M3 end-to-end testing.
+     */
     val gameDirectory: GameDirectory = GameDirectory.default()
 
     val settings: LauncherSettings = SharedPreferencesLauncherSettings(application)
