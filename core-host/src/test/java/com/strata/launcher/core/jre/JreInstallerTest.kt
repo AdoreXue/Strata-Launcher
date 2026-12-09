@@ -119,6 +119,7 @@ class JreInstallerTest {
         val dir = File(root, version).apply { mkdirs() }
         File(dir, "bin").mkdirs()
         File(dir, "bin/java").writeText("#!/bin/sh" + "\n")
+        File(dir, "lib").mkdirs()
         File(dir, "lib/modules").writeText("local-modules")
         if (withJvm) {
             File(dir, "lib/server").mkdirs()
