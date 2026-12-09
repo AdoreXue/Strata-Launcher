@@ -189,11 +189,13 @@ typedef struct stratum_caps {             /* sizeof = 340 */
 
 | 文件 | 职责 |
 | --- | --- |
-| `cpp/strata_abi.h` | ABI 1.0.0 的本地镜像（`stratum_runtime_config` / `jvm_config` / `launch_desc` / `caps` + 函数指针 typedef），带 `static_assert` 校验 48 / 48 / 56 / 340 字节，布局漂移直接编译失败 |
+| `cpp/include/strata/{strata.h,plugin.h}` | 内核仓库原样拷贝的公开头文件（ABI 0.3.0），不再自己维护镜像；`strata_jni.cpp` 里 `static_assert` 校验 `stratum_runtime_config` 48 / `jvm_config` 48 / `launch_desc` 56 / `caps` 340 字节，布局漂移直接编译失败 |
 | `cpp/strata_jni.cpp` | `Java_io_github_adorexue_strata_launcher_core_jni_StrataNative_*` 入口：`dlopen("libstrata.so", RTLD_NOLOAD)` + `dlsym` 取 `stratum_runtime_init` / `stratum_jvm_boot` / `stratum_jvm_run_main_args` / `stratum_jvm_shutdown` / `stratum_runtime_abi_string`；JNI 字符串与数组在调用期间保持存活，退出码经 `IntArray` 回传 |
 | `cpp/CMakeLists.txt` | 只编 `libstrata_jni.so`，链接 `log` 与 `dl`；`abiFilters` 目前只开 `arm64-v8a` |
 | `core/jni/StrataNative.kt` | Kotlin 门面：先 `System.loadLibrary("strata")` 再 `System.loadLibrary("strata_jni")`；库缺失时所有调用返回 `LIBRARY_MISSING(-100)` 而不抛异常 |
 | `core/jni/StrataStatus.kt` | `stratum_status` 常量与可读描述；桥自己补 `-100` 库缺失、`-101` 符号缺失 |
+| `core/jni/StrataJvmApi.kt` / `StrataJvmSession.kt` | 可替换的阻塞调用接口 + 生命周期校验器（见下节），让顺序规则可单测而不需要 `.so` |
+| `core/jre/JreInstaller.kt` / `TarExtractor.kt` | 首次启动下载 `.tar.xz`（size → sha256 → 解压），解到 `filesDir/jre/<version>`，标记文件记录版本身份；tar 读取器只支持 USTAR 必需子集，拒绝越界路径 |
 
 ### JVM 生命周期与调用顺序（core-host 侧）
 
@@ -209,6 +211,20 @@ ABI 对调用顺序有硬性要求，所以顺序状态不放给各个调用方�
 | 4 | `shutdown()` → 先 `stratum_jvm_shutdown` 再 `stratum_runtime_shutdown` | 可重复调用；`jvm_shutdown` 失败时保留已 boot 状态，便于诊断 |
 
 所有调用都是阻塞的，`runMain` 一直阻塞到 `main` 返回，因此必须放在 worker 线程；主线程只消费状态。
+
+### 启动编排（NativeStrataBackend，已落地）
+
+`core/backend/NativeStrataBackend` 是 `StrataBackend` 的真实实现，把前面几块串起来，顺序固定：
+
+| 阶段 | 动作 | 失败时 |
+| --- | --- | --- |
+| `prepare` | 校验配置与实例目录 → 安装/复用 JRE → `LaunchPlanBuilder` 拼 classpath 与 descriptor | 发 `Failed(可读原因)` 并返回 false，不触碰内核 |
+| 等待 Surface | 什么都不做（不提前 boot，避免 VM 空转） | — |
+| `attachSurface` | 发 `SurfaceAccepted` → worker 线程 `ensureRuntime` → `boot`（classpath、堆大小）→ `runMain` | 发 `Failed("stratum_jvm_boot: …")` 等，带状态码名 |
+| 结束 | `main` 返回 → 发 `SessionEnded(exit_code)` → `shutdown` | 状态非 OK 时发 `Failed`，同样收尾 |
+
+堆口径：`max_heap_mb = config.memoryMegabytes`，`initial_heap_mb = 一半`；`active_processors` 交给内核默认。
+全部调用在 `Dispatchers.IO`，`events` 是 `MutableSharedFlow`（容量 16），只发低频事件。
 
 ### 存储访问
 
