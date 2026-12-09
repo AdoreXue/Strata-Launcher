@@ -1,18 +1,32 @@
 package io.github.adorexue.strata.launcher.core.game
 
 import java.io.File
-import java.util.Locale
 
 /**
- * Builds the class path handed to the runtime's boot config (`-Djava.class.path`, ':' separated).
+ * Assembles the value of `-Djava.class.path` for one instance.
  *
- * Order is fixed and deterministic, which matters because the runtime feeds it straight into
- * JNI_CreateJavaVM and cannot change it afterwards:
- * 1. every jar under libraries/, sorted by path;
- * 2. the instance's client jar (versions/<id>/<id>.jar);
- * 3. LWJGL and other runtime-supplied jars last, so nothing in the instance can shadow them.
+ * Order matters: instance libraries first, then the client jar, then the runtime jars (LWJGL). A jar
+ * that the manifest lists but that is not on disk can be covered by a runtime jar of the same file
+ * name — that is how the six LWJGL modules ship, since they are not part of the instance tree.
  */
 object ClasspathBuilder {
+
+    /** A built classpath plus the decisions taken while building it, for the device log. */
+    data class Result(val entries: List<File>, val notes: List<String>) {
+        val classPath: String get() = entries.joinToString(File.pathSeparator) { it.absolutePath }
+    }
+
+    /**
+     * Instance libraries, the client jar, then [runtimeJars].
+     *
+     * @param runtimeJars jars that come from the app rather than the instance (the LWJGL pack).
+     */
+    fun entries(gameDirectory: GameDirectory, instanceId: String, runtimeJars: List<File> = emptyList()): List<File> {
+        val libraries = gameDirectory.libraryJars().sortedBy { it.absolutePath }
+        val client = gameDirectory.clientJar(instanceId)
+        val runtime = runtimeJars.filter { it.isFile }.sortedBy { it.name.lowercase() }
+        return (libraries + client + runtime).distinctBy { it.absolutePath }
+    }
 
     fun classpath(
         gameDirectory: GameDirectory,
@@ -21,20 +35,60 @@ object ClasspathBuilder {
         separator: String = File.pathSeparator,
     ): String = join(entries(gameDirectory, instanceId, runtimeJars), separator)
 
-    fun entries(
+    /**
+     * Resolves the manifest's library list against what is on disk, substituting [runtimeJars] for
+     * missing jars by file name and appending every runtime jar that nothing else covered.
+     */
+    fun resolve(
         gameDirectory: GameDirectory,
         instanceId: String,
-        runtimeJars: List<File> = emptyList(),
-    ): List<File> = buildList {
-        addAll(gameDirectory.libraryJars())
-        val clientJar = gameDirectory.clientJar(instanceId)
-        if (clientJar.isFile) add(clientJar)
-        addAll(runtimeJars.filter { it.isFile }.sortedBy { it.name.lowercase(Locale.ROOT) })
-    }.distinctBy { it.absolutePath }
+        manifest: VersionManifest,
+        runtimeJars: List<File>,
+    ): Result {
+        val notes = mutableListOf<String>()
+        val runtimeByName = runtimeJars.filter { it.isFile }.associateBy { it.name.lowercase() }
+        val ordered = mutableListOf<File>()
+
+        fun add(file: File, origin: String) {
+            if (ordered.any { it.absolutePath == file.absolutePath }) return
+            ordered += file
+            notes += origin
+        }
+
+        for (entry in manifest.libraries) {
+            if (entry.isNative) continue
+            val coordinates = entry.coordinates ?: continue
+            val relative = entry.path ?: continue
+            val local = File(gameDirectory.librariesDir, relative)
+            if (local.isFile) {
+                add(local, "instance " + coordinates)
+                continue
+            }
+            val expected = VersionManifest.artifactFileName(coordinates)
+            val substitute = expected?.let { runtimeByName[it.lowercase()] }
+            if (substitute != null) {
+                add(substitute, "runtime substitute for missing " + coordinates)
+            } else {
+                notes += "missing " + coordinates + " (no local jar, no runtime jar named " + (expected ?: "?") + ")"
+            }
+        }
+
+        // Jars that sit in libraries/ but the manifest never mentioned (Forge fmlcore, authlib, ...).
+        for (jar in gameDirectory.libraryJars().sortedBy { it.absolutePath }) {
+            add(jar, "extra library " + jar.name)
+        }
+
+        val client = gameDirectory.clientJar(instanceId)
+        if (client.isFile) add(client, "client jar")
+
+        // The LWJGL modules must be present even if this manifest never listed them.
+        for (jar in runtimeJars.filter { it.isFile }.sortedBy { it.name.lowercase() }) {
+            add(jar, "runtime jar " + jar.name)
+        }
+
+        return Result(ordered, notes)
+    }
 
     fun join(entries: List<File>, separator: String = File.pathSeparator): String =
-        entries.asSequence()
-            .map { it.absolutePath }
-            .filter { it.isNotBlank() }
-            .joinToString(separator)
+        entries.joinToString(separator) { it.absolutePath }
 }

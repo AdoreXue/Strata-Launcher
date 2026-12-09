@@ -38,8 +38,8 @@ object LaunchPlanBuilder {
         val assetIndexId = manifest.assetIndexId
             ?: return Result.Unavailable("version json has no asset index for " + instanceId)
 
-        val classPath = ClasspathBuilder.classpath(gameDirectory, instanceId, runtimeJars)
-        if (classPath.isEmpty()) return Result.Unavailable("class path is empty for " + instanceId)
+        val resolved = ClasspathBuilder.resolve(gameDirectory, instanceId, manifest, runtimeJars)
+        if (resolved.entries.isEmpty()) return Result.Unavailable("class path is empty for " + instanceId)
 
         val gameDirPath = gameDirectory.root.absolutePath
         val descriptor = MinecraftLaunchArguments.offlineClient(
@@ -59,8 +59,9 @@ object LaunchPlanBuilder {
                 gameDir = gameDirPath,
                 assetsDir = gameDirectory.assetsDir.absolutePath,
                 assetIndexId = assetIndexId,
-                classPath = classPath,
+                classPath = resolved.classPath,
                 descriptor = descriptor,
+                notes = resolved.notes,
             ),
         )
     }

@@ -16,6 +16,8 @@ data class LaunchPlan(
     val assetIndexId: String,
     val classPath: String,
     val descriptor: LaunchDescriptor,
+    /** How each class path entry was chosen; logged on the device to debug missing jars. */
+    val notes: List<String> = emptyList(),
 ) {
     /** Jar count in [classPath], handy for progress text and for catching an empty class path early. */
     val classPathEntryCount: Int

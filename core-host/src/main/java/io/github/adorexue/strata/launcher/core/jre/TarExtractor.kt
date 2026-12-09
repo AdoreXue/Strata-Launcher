@@ -83,6 +83,11 @@ object TarExtractor {
         val type = if (typeByte == ' ' || typeByte == '\u0000') '0' else typeByte
         val linkName = readString(block, 157, 100)
         if (fullName.isBlank()) throw IOException("tar entry without a name")
+        // Absolute names and doubled slashes are the two other shapes an archive uses to escape
+        // its target directory; refuse them before anything touches the filesystem.
+        if (fullName.startsWith("/") || fullName.startsWith("//") || fullName.contains("//")) {
+            throw IOException("tar entry has an absolute path: $fullName")
+        }
         return Entry(fullName, mode, size, type, linkName)
     }
 
@@ -131,6 +136,7 @@ object TarExtractor {
     }
 
     private fun createSymlink(link: File, target: String) {
+        if (target.startsWith("/")) throw IOException("tar symlink points outside the archive: $target")
         if (link.exists()) return
         runCatching { Files.createSymbolicLink(link.toPath(), File(target).toPath()) }
     }

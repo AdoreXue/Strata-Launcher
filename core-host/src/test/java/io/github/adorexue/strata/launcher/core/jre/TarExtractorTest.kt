@@ -52,6 +52,16 @@ class TarExtractorTest {
     }
 
     @Test(expected = IOException::class)
+    fun refusesAbsoluteEntryNames() {
+        extract(listOf(TarArchive.entry("/etc/passwd", "nope")))
+    }
+
+    @Test(expected = IOException::class)
+    fun refusesDoubledSlashesInEntryNames() {
+        extract(listOf(TarArchive.entry("//etc/passwd", "nope")))
+    }
+
+    @Test(expected = IOException::class)
     fun refusesEntriesThatEscapeTheDirectory() {
         extract(listOf(TarArchive.entry("../escape.txt", "nope")))
     }

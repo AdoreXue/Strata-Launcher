@@ -72,6 +72,14 @@ data class VersionManifest(
             return LibraryEntry(name = name, path = path, isNative = hasNatives || classifierLooksNative)
         }
 
+        /** The jar file name Maven coordinates resolve to, e.g. lwjgl-glfw-3.3.1.jar. */
+        fun artifactFileName(coordinates: String): String? {
+            val parts = coordinates.split(':').filter { it.isNotBlank() }
+            if (parts.size < 3) return null
+            val classifier = parts.getOrNull(3)
+            return parts[1] + "-" + parts[2] + (if (classifier != null) "-" + classifier else "") + ".jar"
+        }
+
         /** Resolves Maven coordinates (group:artifact:version[:classifier]) to a libraries/ relative path. */
         fun mavenPath(coordinates: String): String? {
             val parts = coordinates.split(':').filter { it.isNotBlank() }
