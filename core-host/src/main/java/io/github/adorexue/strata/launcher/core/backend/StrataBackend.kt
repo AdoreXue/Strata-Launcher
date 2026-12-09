@@ -2,6 +2,7 @@ package io.github.adorexue.strata.launcher.core.backend
 
 import android.view.Surface
 import io.github.adorexue.strata.launcher.core.model.LaunchConfig
+import io.github.adorexue.strata.launcher.core.model.LaunchDescriptor
 import io.github.adorexue.strata.launcher.core.model.LaunchStage
 import kotlinx.coroutines.flow.Flow
 
@@ -26,6 +27,19 @@ interface StrataBackend {
     fun attachSurface(surface: Surface)
 
     fun detachSurface()
+
+    /**
+     * Runs [descriptor] on the JVM the kernel already booted, i.e. `stratum_jvm_run_main_args`.
+     *
+     * Blocking: it returns once the game's `main` has exited, and the returned value is the exit
+     * code the kernel wrote through `out_exit_code` (0 on a clean quit). Callers must invoke it on
+     * a backend worker thread, never on the main thread. A kernel level failure (JVM not booted,
+     * invalid argument) is reported by throwing [IllegalStateException] with the status code in the
+     * message; the launcher turns that into a [io.github.adorexue.strata.launcher.core.model.LaunchState.Failed].
+     *
+     * TODO(strata): replace the placeholder body with the JNI call once the kernel publishes it.
+     */
+    fun runMain(descriptor: LaunchDescriptor): Int
 
     fun shutdown()
 }

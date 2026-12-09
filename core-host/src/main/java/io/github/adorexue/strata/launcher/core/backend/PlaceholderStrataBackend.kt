@@ -2,6 +2,7 @@ package io.github.adorexue.strata.launcher.core.backend
 
 import android.view.Surface
 import io.github.adorexue.strata.launcher.core.model.LaunchConfig
+import io.github.adorexue.strata.launcher.core.model.LaunchDescriptor
 import io.github.adorexue.strata.launcher.core.model.LaunchStage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -64,6 +65,20 @@ class PlaceholderStrataBackend(
 
     override fun detachSurface() {
         // The placeholder keeps the session alive across Surface loss, like a real GL path B swap.
+    }
+
+    /**
+     * Stand-in for `stratum_jvm_run_main_args`: it validates what the real bridge will validate and
+     * returns a clean exit code without starting anything.
+     */
+    override fun runMain(descriptor: LaunchDescriptor): Int {
+        require(descriptor.mainClass.isNotBlank()) {
+            "stratum_jvm_run_main_args: main_class must not be blank"
+        }
+        require(descriptor.isValid()) {
+            "stratum_jvm_run_main_args: invalid launch descriptor (blank property key)"
+        }
+        return EXIT_CODE_USER_QUIT
     }
 
     override fun shutdown() {

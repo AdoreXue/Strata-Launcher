@@ -77,17 +77,62 @@ HomeFragment            StrataRuntime        StrataBackend        LaunchProgress
 - 内核侧计划提供可传 `String[] args` 与系统属性（`-Dorg.lwjgl.*`、`java.library.path`、
   `gameDir` 等）的 C ABI 入口 `stratum_jvm_run_main_args`。
 
-启动器侧要做的事：
+### M3 的内核接口（ABI 1.0.0，已定稿）
 
-1. 在 `StrataBackend` 上增加参数化启动入口的**占位实现 + `TODO(strata)`**，签名按
-   "args 数组 + 属性表" 建模，先不吃内核真实实现。
-2. 组装 classpath：`libraries/**/*.jar` + 客户端 jar + LWJGL 3.3.1 jar；缺 `org/lwjgl/`
-   时先以"由内核补齐"为前提写 TODO，不在启动器里下载或打包原生库。
-3. 组装 JVM 参数：`-Djava.library.path=<内核给出的原生库目录>`、`-Dorg.lwjgl.librarypath` 等，
-   内存与 Java 版本来自设置页的 `LaunchConfig`。
-4. 主类与参数：`net.minecraft.client.main.Main`，`--gameDir`、`--assetsDir`、`--assetIndex`、
-   `--version`、`--accessToken`（离线占位）、`--username`。
-5. 闭环验收：点启动 → 进度页 → 游戏 Surface 出现 → **看到 1.0 主菜单** → 退出码回到启动器。
+```c
+#define STRATUM_LAUNCH_DESC_VERSION 1u
+
+typedef struct stratum_launch_desc {
+    uint32_t           struct_size;    /* 调用方填 sizeof */
+    uint32_t           desc_version;   /* STRATUM_LAUNCH_DESC_VERSION */
+    const char*        main_class;
+    const char* const* argv;           /* 传给 main 的 String[]，可为 NULL（argc 须为 0） */
+    uint32_t           argc;
+    uint32_t           flags;          /* 保留，填 0 */
+    const char* const* prop_keys;
+    const char* const* prop_values;
+    uint32_t           prop_count;
+    uint32_t           reserved0;
+} stratum_launch_desc;
+
+STRATUM_API stratum_status stratum_jvm_run_main_args(const stratum_launch_desc* desc,
+                                                    int32_t* out_exit_code);
+```
+
+- 返回值是 `stratum_status`（0 = `STRATUM_OK`）；退出码走 `*out_exit_code` 而不是返回值。
+- 属性在调用 `main` 之前由内核用 `System.setProperty` 逐个写入（等价 `-Dk=v`），内核**不猜任何默认值**。
+- `main` 抛异常时内核 `ExceptionDescribe` + `ExceptionClear` 后返回错误码，并在 `*out_exit_code` 写非 0。
+- `stratum_jvm_run_main` 保留，等价于 `argc = 0`、`prop_count = 0`。
+- 原生库目录由**启动器**决定：游戏进程自己 dlopen 的 `liblwjgl.so` / `libGL.so` / `libglfw.so` /
+  `libopenal.so` 通常就在 `nativeLibraryDir`，于是传
+  `java.library.path = <nativeLibraryDir>`、`org.lwjgl.librarypath = <nativeLibraryDir>`、
+  `org.lwjgl.opengl.libname = libGL.so`；若原生库改为 assets 解压目录，则该目录必须对 app 可读。
+
+启动器侧的对应实现（已落地，M1 阶段即为占位）：
+
+- `core/model/LaunchDescriptor.kt`：`stratum_launch_desc` 的一比一 Kotlin 投影
+  （`mainClass` / `argv` / `properties`；`struct_size`、`desc_version`、`flags`、`reserved0`
+  由 JNI 层填，不在模型里）。
+- `core/launch/MinecraftLaunchArguments.kt`：由 `LaunchConfig` + 路径拼出 `argv` 与属性表，
+  离线账号带 `--accessToken 0`、`--uuid 0`、`--userType legacy`。
+- `StrataBackend.runMain(descriptor): Int`：阻塞调用，返回退出码；`PlaceholderStrataBackend`
+  只做参数校验并返回 0，真实实现是 JNI 调 `stratum_jvm_run_main_args`。
+
+启动器侧仍要做的：
+
+1. `StrataRuntime` 在 `AwaitingSurface` 之后把 `runMain` 放到后端工作线程执行，退出码收敛成
+   `LaunchState.Exited`（当前占位路径用的是 `startSession` / `attachSurface`）。
+2. classpath 组装：`libraries/**/*.jar` + 客户端 jar + LWJGL 3.3.1 jar。**ABI 目前没有 classpath
+   字段**，需要内核侧的约定（见下方待定项）。
+3. 主类与参数已在 `MinecraftLaunchArguments` 里拼好，`--assetIndex` 从版本 json 读（1.20.1 为 `5`）。
+4. 闭环验收：点启动 → 进度页 → 游戏 Surface 出现 → **看到 1.0 主菜单** → 退出码回到启动器。
+
+待定项（需要内核侧回答，启动器不自己发明）：
+
+- `stratum_launch_desc` 没有 classpath 字段，游戏类从哪来？三种可能：内核在 `JNI_CreateJavaVM`
+  时用启动器给的 classpath（需要在 ABI 里加字段或在 boot 阶段传），或内核自建 classloader 并读
+  某个属性，或要求把 jar 打进内核包的固定目录。启动器按"由内核决定"处理，不在本仓库下载或打包。
+- 版本 `1.20.1` 的 `assetIndex` 是 `5`，启动器需要能读到实例的 `*.json`（当前占位实现里写死占位值）。
 
 约束：core-host 只允许调用 Strata 的 C ABI 函数表；插件 ABI 是 `stratum_plugin_query`
 （版本 `1.0.0`），启动器**不** dlsym 插件内部符号，也不直接 `System.loadLibrary` 游戏库。
