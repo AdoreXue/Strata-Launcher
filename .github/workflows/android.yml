@@ -63,6 +63,15 @@ jobs:
       - name: Assemble debug APK
         run: gradle :app-ui:assembleDebug --no-daemon --stacktrace
 
+      # The launcher id changes when the package moves, and an APK that silently keeps the old
+      # applicationId installs as "the other app". Print what the artifact actually claims.
+      - name: Report APK identity
+        run: |
+          APK=$(ls app-ui/build/outputs/apk/debug/*.apk | head -1)
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          echo "apk: $APK ($(stat -c %s "$APK") bytes)"
+          "$AAPT" dump badging "$APK" | grep -E "^(package|application-label|sdkVersion|targetSdkVersion):"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
