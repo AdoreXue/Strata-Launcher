@@ -17,8 +17,8 @@ import io.github.adorexue.strata.launcher.core.model.LaunchDescriptor
  *   pass the extracted directory as long as it is readable by the app.
  * - `org.lwjgl.opengl.libname=libGL.so` selects the Android GL bridge.
  *
- * TODO(strata): the ABI has no classpath field yet. Classpath assembly (vanilla jars + client jar
- * + LWJGL 3.3.1 jars) is tracked in docs/architecture.md (M3) and needs a kernel-side contract.
+ * The class path deliberately does not live here: it belongs to `stratum_jvm_config.class_path`,
+ * which the kernel consumes once at `stratum_jvm_boot` time. See [LaunchPlan] for that side.
  */
 object MinecraftLaunchArguments {
 
