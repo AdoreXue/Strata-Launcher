@@ -79,9 +79,13 @@ def fetch(url):
 
 
 def release_urls(tag, asset_name):
-    """Direct download candidates: the mirror first, then upstream."""
+    """Direct download candidates: upstream first, the mirror only as a fallback.
+
+    The mirror caches lazily and 404s on freshly published assets for a while, so it must never be
+    the first attempt on a release we just cut.
+    """
     url = "https://github.com/%s/releases/download/%s/%s" % (REPO, tag, asset_name)
-    return [MIRROR + url, url]
+    return [url, MIRROR + url]
 
 
 def api_url(asset_name):
@@ -195,6 +199,15 @@ def install(archive, asset_name):
         else:
             write(os.path.join(JNI_DIR, base), data)
             natives.append(base)
+
+    # The LWJGL pack's manifest ships next to the jars in assets: LwjglAssetInstaller reads it at
+    # first launch to re-verify what it copies out of the APK, so a tampered or truncated asset
+    # fails there instead of halfway into a launch.
+    if asset_name == "strata-lwjgl-3.3.1-arm64-v8a.zip":
+        for path in sorted(members):
+            if path.rsplit("/", 1)[-1] == "MANIFEST.json":
+                write(os.path.join(ASSET_DIR, "MANIFEST.json"), archive.read(members[path]))
+                break
 
     required = REQUIRED_NATIVES.get(asset_name, set())
     missing = sorted(required - set(natives))
