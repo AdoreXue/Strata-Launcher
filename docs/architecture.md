@@ -121,18 +121,31 @@ STRATUM_API stratum_status stratum_jvm_run_main_args(const stratum_launch_desc* 
 启动器侧仍要做的：
 
 1. `StrataRuntime` 在 `AwaitingSurface` 之后把 `runMain` 放到后端工作线程执行，退出码收敛成
-   `LaunchState.Exited`（当前占位路径用的是 `startSession` / `attachSurface`）。
-2. classpath 组装：`libraries/**/*.jar` + 客户端 jar + LWJGL 3.3.1 jar。**ABI 目前没有 classpath
-   字段**，需要内核侧的约定（见下方待定项）。
-3. 主类与参数已在 `MinecraftLaunchArguments` 里拼好，`--assetIndex` 从版本 json 读（1.20.1 为 `5`）。
-4. 闭环验收：点启动 → 进度页 → 游戏 Surface 出现 → **看到 1.0 主菜单** → 退出码回到启动器。
+   `LaunchState.Exited`（当前占位路径用的是 `startSession` / `attachSurface`，等内核给出
+   commit id 与符号清单后接线）。
+2. 闭环验收：点启动 → 进度页 → 游戏 Surface 出现 → **看到 1.0 主菜单** → 退出码回到启动器。
 
-待定项（需要内核侧回答，启动器不自己发明）：
+### 实例扫描与 classpath（已落地）
 
-- `stratum_launch_desc` 没有 classpath 字段，游戏类从哪来？三种可能：内核在 `JNI_CreateJavaVM`
-  时用启动器给的 classpath（需要在 ABI 里加字段或在 boot 阶段传），或内核自建 classloader 并读
-  某个属性，或要求把 jar 打进内核包的固定目录。启动器按"由内核决定"处理，不在本仓库下载或打包。
-- 版本 `1.20.1` 的 `assetIndex` 是 `5`，启动器需要能读到实例的 `*.json`（当前占位实现里写死占位值）。
+内核侧对 classpath 位置已定案：**它不属于 `stratum_launch_desc`**，而在 `stratum_jvm_config` 的
+`class_path` 字段里（等价 `-Djava.class.path`，`:` 分隔），由 `stratum_jvm_boot(cfg)` 在
+`JNI_CreateJavaVM` 时一次性吃入，VM 起来后不可再改。于是启动闭环是两段：
+`stratum_jvm_boot(cfg)` → `stratum_jvm_run_main_args(desc)`。
+
+启动器侧负责把 `class_path` 拼出来，代码在 `core-host` 的 `core/game` 包：
+
+| 文件 | 职责 |
+| --- | --- |
+| `game/GameDirectory.kt` | 实例根目录的只读视图（`versions/`、`libraries/`、`assets/`）；`instanceIds()` 按版本号倒序，缺 json 且缺客户端 jar 的目录跳过 |
+| `game/VersionManifest.kt` | 解析 `versions/<id>/<id>.json`：`mainClass`、`assetIndex.id`、`libraries[]`（优先 `downloads.artifact.path`，缺失时按 Maven 坐标推导）、`inheritsFrom` |
+| `game/ClasspathBuilder.kt` | 组装 classpath：`libraries/**/*.jar`（按路径排序）→ 客户端 jar → 运行时 jar（LWJGL 放最后），去重、跳过不存在的文件 |
+| `game/GameScanner.kt` | 把磁盘状态投影成主页行（加载器由实例 id 推断、模组数 `mods/*.jar`、是否已安装） |
+| `json/Json.kt` | 手写 JSON 解析器，避免为一个 manifest 引入依赖 |
+| `versions/FileVersionRepository.kt` | 在 IO 线程扫描，结果进 `StateFlow`；扫描进行中重复调用直接复用 |
+
+`--assetIndex` 从实例 json 读（1.20.1 为 `5`），不再写死。实例根默认
+`/storage/emulated/0/Strata/.minecraft`（`GameDirectory.DEFAULT_ROOT_PATH`），目录不存在时主页
+退回占位列表，第一次进入游戏目录后自动切换成真实扫描（`AppContainer` 里二选一）。
 
 约束：core-host 只允许调用 Strata 的 C ABI 函数表；插件 ABI 是 `stratum_plugin_query`
 （版本 `1.0.0`），启动器**不** dlsym 插件内部符号，也不直接 `System.loadLibrary` 游戏库。

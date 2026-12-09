@@ -6,11 +6,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.adorexue.strata.launcher.core.versions.VersionRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * Owns home state: the instance list, the selected instance and nothing else. All rendering
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.stateIn
 class HomeViewModel(private val repository: VersionRepository) : ViewModel() {
 
     private val selectedVersionId = MutableStateFlow<String?>(null)
+    private var refreshJob: Job? = null
 
     val uiState: StateFlow<HomeUiState> = combine(repository.versions, selectedVersionId) { versions, selectedId ->
         val effectiveId = selectedId ?: versions.firstOrNull()?.id
@@ -34,6 +37,12 @@ class HomeViewModel(private val repository: VersionRepository) : ViewModel() {
 
     fun select(versionId: String) {
         selectedVersionId.value = versionId
+    }
+
+    /** Re-reads instances from disk. Cheap and idempotent, so the fragment calls it on every start. */
+    fun refresh() {
+        if (refreshJob?.isActive == true) return
+        refreshJob = viewModelScope.launch { repository.refresh() }
     }
 
     companion object {

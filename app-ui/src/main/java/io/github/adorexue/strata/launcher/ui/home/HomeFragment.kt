@@ -76,6 +76,12 @@ class HomeFragment : Fragment() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Rescan on every return to the screen: the download side may have added an instance.
+        viewModel.refresh()
+    }
+
     override fun onDestroyView() {
         binding.versionList.adapter = null
         viewBinding = null
