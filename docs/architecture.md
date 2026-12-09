@@ -195,6 +195,21 @@ typedef struct stratum_caps {             /* sizeof = 340 */
 | `core/jni/StrataNative.kt` | Kotlin 门面：先 `System.loadLibrary("strata")` 再 `System.loadLibrary("strata_jni")`；库缺失时所有调用返回 `LIBRARY_MISSING(-100)` 而不抛异常 |
 | `core/jni/StrataStatus.kt` | `stratum_status` 常量与可读描述；桥自己补 `-100` 库缺失、`-101` 符号缺失 |
 
+### JVM 生命周期与调用顺序（core-host 侧）
+
+ABI 对调用顺序有硬性要求，所以顺序状态不放给各个调用方自己记：`core/jni/StrataJvmApi` 是可替换实现的阻塞式
+接口（`StrataNative` 是生产实现），`core/jni/StrataJvmSession` 持有 `runtime_init` / `jvm_boot` 状态并统一
+做前置校验，返回的仍是 ABI 自己的 `stratum_status` 词汇。
+
+| 顺序 | 调用 | 违反时 |
+| --- | --- | --- |
+| 1 | `ensureRuntime(config)` → `stratum_runtime_init`，进程内只一次 | 重复调用是幂等 no-op，返回 `STRATUM_OK` |
+| 2 | `boot(config)` → `stratum_jvm_boot`，classpath 在这一步定死 | 未 init 返回 `STRATUM_E_NOT_INITIALIZED`；已 boot 返回 `STRATUM_E_ALREADY_INITIALIZED` |
+| 3 | `runMain(descriptor)` → `stratum_jvm_run_main_args`，可多次，阻塞到 `main` 返回 | 未 boot 直接返回 `RunMainResult(NOT_INITIALIZED, NO_EXIT_CODE)`，不惊动内核 |
+| 4 | `shutdown()` → 先 `stratum_jvm_shutdown` 再 `stratum_runtime_shutdown` | 可重复调用；`jvm_shutdown` 失败时保留已 boot 状态，便于诊断 |
+
+所有调用都是阻塞的，`runMain` 一直阻塞到 `main` 返回，因此必须放在 worker 线程；主线程只消费状态。
+
 ### 存储访问
 
 实例根 `/storage/emulated/0/Strata/.minecraft` 在应用沙箱外：清单声明
