@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="overlay_channel_name">游戏会话</string>
+    <string name="overlay_notification_title">Strata 正在运行游戏</string>
+    <string name="overlay_notification_text">游戏内悬浮窗保持接管画面</string>
+</resources>

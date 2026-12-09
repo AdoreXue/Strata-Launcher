@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <style name="Theme.StrataLauncher" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/strata_primary</item>
+        <item name="colorOnPrimary">@color/strata_on_primary</item>
+        <item name="colorPrimaryContainer">@color/strata_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/strata_on_primary_container</item>
+        <item name="colorSecondary">@color/strata_secondary</item>
+        <item name="colorSurface">@color/strata_surface</item>
+        <item name="colorOnSurface">@color/strata_on_surface</item>
+        <item name="colorOutline">@color/strata_outline</item>
+
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="materialCardViewStyle">@style/Widget.StrataLauncher.Card</item>
+    </style>
+
+    <style name="Theme.StrataLauncher.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/strata_splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.StrataLauncher</item>
+    </style>
+
+    <style name="Theme.StrataLauncher.Fullscreen" parent="Theme.StrataLauncher">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+
+    <style name="Widget.StrataLauncher.Card" parent="Widget.Material3.CardView.Filled">
+        <item name="cardCornerRadius">@dimen/radius_card</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <style name="TextAppearance.StrataLauncher.Section" parent="TextAppearance.Material3.TitleMedium" />
+
+    <style name="Widget.StrataLauncher.Tag" parent="">
+        <item name="android:background">@drawable/bg_tag</item>
+        <item name="android:paddingStart">@dimen/space_s</item>
+        <item name="android:paddingEnd">@dimen/space_s</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">2dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textAppearance">TextAppearance.Material3.LabelSmall</item>
+    </style>
+
+</resources>

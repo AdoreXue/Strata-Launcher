@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Strata 启动器</string>
+
+    <string name="nav_home">主页</string>
+    <string name="nav_accounts">账户</string>
+    <string name="nav_downloads">下载</string>
+    <string name="nav_settings">设置</string>
+
+    <string name="home_versions_title">我的版本</string>
+    <string name="home_versions_count">共 %1$d 个实例</string>
+    <string name="home_detail_empty">从左侧选择一个版本查看详情</string>
+    <string name="home_detail_loader">加载器</string>
+    <string name="home_detail_version">游戏版本</string>
+    <string name="home_detail_last_played">上次游玩</string>
+    <string name="home_detail_mods">模组数量</string>
+    <string name="home_action_launch">启动游戏</string>
+    <string name="home_action_launch_short">启动</string>
+    <string name="home_action_manage">管理</string>
+    <string name="home_toast_manage">版本管理尚未接入 · 占位</string>
+    <string name="home_selected_marker">已选中</string>
+    <string name="home_status_idle">空闲</string>
+    <string name="home_status_running">游戏运行中</string>
+
+    <string name="loader_vanilla">原版</string>
+    <string name="loader_fabric">Fabric</string>
+    <string name="loader_forge">Forge</string>
+    <string name="value_never">从未游玩</string>
+    <string name="value_mods">%1$d 个</string>
+    <string name="value_installed">已安装</string>
+    <string name="value_not_installed">未下载</string>
+
+    <string name="accounts_title">账户</string>
+    <string name="accounts_current">当前账户</string>
+    <string name="accounts_type_offline">离线账户</string>
+    <string name="accounts_sign_in_microsoft">使用微软账户登录</string>
+    <string name="accounts_sign_in_offline">切换到离线账户</string>
+    <string name="accounts_note">账户认证尚未接入 Strata 运行时，当前仅展示占位流程。</string>
+    <string name="accounts_microsoft_pending">微软登录尚未实现 · 占位</string>
+    <string name="accounts_type_microsoft">微软账户</string>
+    <string name="accounts_offline_title">离线账户名称</string>
+    <string name="accounts_offline_name_hint">玩家名</string>
+    <string name="accounts_offline_confirm">使用该名称</string>
+
+    <string name="downloads_title">下载</string>
+    <string name="downloads_versions">游戏版本</string>
+    <string name="downloads_versions_desc">下载原版与加载器实例</string>
+    <string name="downloads_content">模组与资源</string>
+    <string name="downloads_content_desc">模组、资源包、光影</string>
+    <string name="downloads_note">下载管线由 Strata 提供，当前为占位界面。</string>
+    <string name="downloads_pending">下载尚未接入 · 占位</string>
+
+    <string name="settings_title">设置</string>
+    <string name="settings_category_java">Java 版本</string>
+    <string name="settings_category_memory">内存分配</string>
+    <string name="settings_category_renderer">渲染器</string>
+    <string name="settings_category_overlay">悬浮窗</string>
+    <string name="settings_java_desc">选择运行时使用的 Java 主版本，未安装时会回落到默认版本。</string>
+    <string name="settings_java_8">Java 8</string>
+    <string name="settings_java_17">Java 17</string>
+    <string name="settings_java_21">Java 21</string>
+    <string name="settings_memory_desc">分配给游戏 JVM 的最大堆内存。</string>
+    <string name="settings_memory_value">%1$d MB</string>
+    <string name="settings_renderer_desc">选择 Strata 的 GL 路径，路径 A 为默认渲染通道，路径 B 为兼容通道。</string>
+    <string name="settings_renderer_a">路径 A</string>
+    <string name="settings_renderer_b">路径 B</string>
+    <string name="settings_overlay_desc">游戏运行时显示悬浮窗，由独立渲染线程持有 Surface。</string>
+    <string name="settings_overlay_switch">启用悬浮窗</string>
+    <string name="settings_overlay_grant">授予悬浮窗权限</string>
+    <string name="settings_overlay_granted">已获得悬浮窗权限</string>
+    <string name="settings_overlay_grant_missing">无法打开悬浮窗权限设置</string>
+
+    <string name="launch_title">正在启动</string>
+    <string name="launch_stage_verify_files">校验游戏文件</string>
+    <string name="launch_stage_resolve_libraries">解析依赖库</string>
+    <string name="launch_stage_prepare_jre">准备 Java 运行时</string>
+    <string name="launch_stage_start_jvm">启动 JVM</string>
+    <string name="launch_awaiting_surface">等待游戏画面就绪…</string>
+    <string name="launch_running">游戏已启动</string>
+    <string name="launch_exited">游戏已退出（代码 %1$d）</string>
+    <string name="launch_cancel">取消</string>
+    <string name="launch_back">返回主页</string>
+    <string name="launch_progress_percent">%1$d%%</string>
+</resources>

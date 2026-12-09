@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="strata_primary">#3E6B8C</color>
+    <color name="strata_on_primary">#FFFFFF</color>
+    <color name="strata_primary_container">#C9E4F7</color>
+    <color name="strata_on_primary_container">#0C1E2A</color>
+    <color name="strata_secondary">#5A6472</color>
+    <color name="strata_surface">#FBFCFE</color>
+    <color name="strata_on_surface">#191C1E</color>
+    <color name="strata_outline">#C4C7CC</color>
+    <color name="strata_splash_background">#12202B</color>
+    <color name="strata_icon_background">#12202B</color>
+    <color name="strata_tag_background">#1A3E6B8C</color>
+</resources>
