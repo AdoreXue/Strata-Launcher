@@ -32,6 +32,25 @@ jobs:
       - name: Unit tests (core-host)
         run: gradle :core-host:testDebugUnitTest --no-daemon --stacktrace
 
+      # A red run has to say which test failed; the summary alone only names the report file.
+      - name: Unit test failures
+        if: failure()
+        run: |
+          set -e
+          shopt -s nullglob
+          for file in core-host/build/test-results/testDebugUnitTest/*.xml; do
+            echo "---- $file"
+            python3 - "$file" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          tree = ET.parse(sys.argv[1])
+          for case in tree.iter('testcase'):
+              for failure in list(case.iter('failure')) + list(case.iter('error')):
+                  print(case.get('classname'), '>', case.get('name'))
+                  print((failure.get('message') or '')[:600])
+                  print((failure.text or '')[:1200])
+          PY
+          done
+
       - name: Assemble debug APK
         run: gradle :app-ui:assembleDebug --no-daemon --stacktrace
 
