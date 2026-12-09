@@ -51,7 +51,8 @@ class NativeStrataBackend(
     private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val api: StrataJvmApi = StrataNative,
-    private val jreInstaller: JreInstaller = JreInstaller(filesDir, cacheDir),
+    /** Injected by tests; production builds one below so its decisions reach the trace. */
+    private val jreInstaller: JreInstaller? = null,
     private val jreSource: JreSource = JreInstaller.DEFAULT_SOURCE,
     /** LWJGL jars bundled in the APK's assets; the normal path. */
     private val lwjglAssets: LwjglAssetSource? = null,
@@ -66,6 +67,10 @@ class NativeStrataBackend(
     private var sessionActive: Boolean = false
 
     private val session = StrataJvmSession(api)
+
+    private val installer: JreInstaller by lazy {
+        jreInstaller ?: JreInstaller(filesDir, cacheDir, log = { line -> trace?.log(TAG, line) })
+    }
     private val eventBus = MutableSharedFlow<BackendEvent>(extraBufferCapacity = 16)
 
     @Volatile private var plan: LaunchPlan? = null
@@ -92,7 +97,7 @@ class NativeStrataBackend(
             report(LaunchStage.VERIFY_FILES, 100)
 
             report(LaunchStage.PREPARE_JRE, 0)
-            val installed = jreInstaller.install(jreSource) { percent ->
+            val installed = installer.install(jreSource) { percent ->
                 report(LaunchStage.PREPARE_JRE, percent.coerceIn(0, 100))
             }
             val resolvedJre = when (installed) {

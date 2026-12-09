@@ -114,4 +114,71 @@ class JreInstallerTest {
         assertTrue(result is JreInstallResult.Ready)
         assertEquals(1, fetcher.calls)
     }
+
+    private fun localJre(root: File, version: String = "test-1", withJvm: Boolean = true): File {
+        val dir = File(root, version).apply { mkdirs() }
+        File(dir, "bin").mkdirs()
+        File(dir, "bin/java").writeText("#!/bin/sh" + "\n")
+        File(dir, "lib/modules").writeText("local-modules")
+        if (withJvm) {
+            File(dir, "lib/server").mkdirs()
+            File(dir, "lib/server/libjvm.so").writeText("local-vm")
+        }
+        return dir
+    }
+
+    @Test
+    fun importsAJreAlreadyOnDiskInsteadOfDownloading() {
+        val localRoot = Files.createTempDirectory("localroot").toFile()
+        localJre(localRoot)
+
+        val fetcher = FakeFetcher(archiveEntries)
+        val installer = JreInstaller(filesDir, cacheDir, fetcher, listOf(localRoot))
+        val result = installer.install(source())
+
+        assertTrue(result is JreInstallResult.Ready)
+        assertEquals(0, fetcher.calls)
+        val jreDir = (result as JreInstallResult.Ready).jreDir
+        assertEquals("local-modules", File(jreDir, "lib/modules").readText())
+        assertEquals("local-vm", File(jreDir, "lib/server/libjvm.so").readText())
+        assertTrue(installer.isInstalled(source()))
+    }
+
+    @Test
+    fun aLocalDirectoryWithoutTheVmFallsBackToDownloading() {
+        val localRoot = Files.createTempDirectory("localbad").toFile()
+        localJre(localRoot, withJvm = false)
+
+        val fetcher = FakeFetcher(archiveEntries)
+        val installer = JreInstaller(filesDir, cacheDir, fetcher, listOf(localRoot))
+        val result = installer.install(source())
+
+        assertTrue(result is JreInstallResult.Ready)
+        assertEquals(1, fetcher.calls)
+    }
+
+    @Test
+    fun theNextMirrorIsTriedBeforeGivingUp() {
+        val flaky = object : JreFetcher {
+            val urls = mutableListOf<String>()
+            override fun fetch(url: String, destination: File, onBytes: (Long) -> Unit) {
+                urls += url
+                if (url == "https://example.invalid/jre.tar.xz") throw IOException("connection reset")
+                TarArchive.write(destination, archiveEntries)
+                onBytes(destination.length())
+            }
+        }
+        val mirrored = JreSource(
+            version = "test-1",
+            url = "https://example.invalid/jre.tar.xz",
+            expectedBytes = 0,
+            expectedSha256 = "",
+            altUrls = listOf("https://mirror.invalid/jre.tar.xz"),
+        )
+        val installer = JreInstaller(filesDir, cacheDir, flaky, emptyList())
+        val result = installer.install(mirrored)
+
+        assertTrue(result is JreInstallResult.Ready)
+        assertTrue(flaky.urls.contains("https://mirror.invalid/jre.tar.xz"))
+    }
 }

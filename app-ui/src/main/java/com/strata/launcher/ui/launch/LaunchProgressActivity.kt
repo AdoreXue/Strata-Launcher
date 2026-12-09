@@ -120,7 +120,8 @@ class LaunchProgressActivity : AppCompatActivity() {
     private fun showProgress(percent: Int?, status: String) {
         binding.resultPanel.isVisible = false
         binding.progressPanel.isVisible = true
-        binding.launchStatus.text = status
+        // The number matters: a slow mirror with no percent in front of the user reads as a hang.
+        binding.launchStatus.text = if (percent == null) status else "$status $percent%"
         if (percent == null) {
             binding.launchProgress.isIndeterminate = true
         } else {
