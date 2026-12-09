@@ -8,7 +8,7 @@ package io.github.adorexue.strata.launcher.core.jni
  * Strata artefact) every call returns [StrataStatus.LIBRARY_MISSING] instead of throwing, so the
  * launcher can show a readable error.
  */
-object StrataNative {
+object StrataNative : StrataJvmApi {
 
     private const val RUNTIME_LIBRARY = "strata"
     private const val BRIDGE_LIBRARY = "strata_jni"
@@ -25,7 +25,7 @@ object StrataNative {
     /** Why the bridge could not be loaded, or null when it is usable. */
     val unavailableReason: String? get() = loadError
 
-    fun runtimeInit(config: NativeRuntimeConfig): Int = guarded {
+    override fun runtimeInit(config: NativeRuntimeConfig): Int = guarded {
         nativeRuntimeInit(
             config.nativeLibraryDir,
             config.filesDir,
@@ -34,9 +34,9 @@ object StrataNative {
         )
     }
 
-    fun runtimeShutdown(): Int = guarded { nativeRuntimeShutdown() }
+    override fun runtimeShutdown(): Int = guarded { nativeRuntimeShutdown() }
 
-    fun jvmBoot(config: NativeJvmConfig): Int = guarded {
+    override fun jvmBoot(config: NativeJvmConfig): Int = guarded {
         nativeJvmBoot(
             config.jreDir,
             config.classPath,
@@ -48,7 +48,7 @@ object StrataNative {
     }
 
     /** Blocks the calling thread until `main` returns. Callers must use a worker thread. */
-    fun jvmRunMain(descriptor: NativeLaunchDescriptor): RunMainResult {
+    override fun jvmRunMain(descriptor: NativeLaunchDescriptor): RunMainResult {
         if (!isAvailable) {
             return RunMainResult(StrataStatus.LIBRARY_MISSING, -1)
         }
@@ -63,10 +63,10 @@ object StrataNative {
         return RunMainResult(status, exitCode[0])
     }
 
-    fun jvmShutdown(): Int = guarded { nativeJvmShutdown() }
+    override fun jvmShutdown(): Int = guarded { nativeJvmShutdown() }
 
     /** ABI version reported by the runtime, e.g. `"0.3.0"`, or null when unavailable. */
-    fun abiVersion(): String? = if (isAvailable) nativeAbiString() else null
+    override fun abiVersion(): String? = if (isAvailable) nativeAbiString() else null
 
     private inline fun guarded(block: () -> Int): Int =
         if (isAvailable) {
