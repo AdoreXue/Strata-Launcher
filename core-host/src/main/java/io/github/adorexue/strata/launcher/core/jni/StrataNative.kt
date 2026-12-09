@@ -34,6 +34,11 @@ object StrataNative : StrataJvmApi {
         )
     }
 
+    /**
+     * The kernel's `stratum_runtime_shutdown` returns `void`, so the bridge can only report whether
+     * the call was made at all: `StrataStatus.OK` means the symbol existed, not that every native
+     * resource was released. Failure statuses therefore never come from this function.
+     */
     override fun runtimeShutdown(): Int = guarded { nativeRuntimeShutdown() }
 
     override fun jvmBoot(config: NativeJvmConfig): Int = guarded {

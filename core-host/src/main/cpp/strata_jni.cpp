@@ -189,7 +189,9 @@ Java_io_github_adorexue_strata_launcher_core_jni_StrataNative_nativeRuntimeShutd
     if (state.runtimeShutdown == nullptr) {
         return 0;
     }
-    return state.runtimeShutdown();
+    /* stratum_runtime_shutdown returns void: it reports nothing, so there is nothing to forward. */
+    state.runtimeShutdown();
+    return 0;
 }
 
 JNIEXPORT jint JNICALL Java_io_github_adorexue_strata_launcher_core_jni_StrataNative_nativeJvmBoot(
