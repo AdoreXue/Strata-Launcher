@@ -182,6 +182,19 @@ typedef struct stratum_caps {             /* sizeof = 340 */
 | 属性 | 内核只按调用方给的值 `System.setProperty`，不猜默认值；`java.library.path`、`org.lwjgl.librarypath`、`org.lwjgl.opengl.libname`、`java.io.tmpdir` 全部由启动器填 |
 | JRE | 当前没有内核侧通用提取器：启动器需把 JRE 解压到 `filesDir` 下固定目录再传 `jre_dir`，失败要有可读错误 |
 
+### JNI 桥（`core-host/src/main/cpp`）
+
+`libstrata.so` 只导出 C 符号，JVM 不能直接调用；我们自己出一个薄桥，把 Kotlin 的 `external fun`
+转发到 dlsym 拿到的函数指针。这样构建时不需要 `libstrata.so` 或 import library，也不依赖包名。
+
+| 文件 | 职责 |
+| --- | --- |
+| `cpp/strata_abi.h` | ABI 1.0.0 的本地镜像（`stratum_runtime_config` / `jvm_config` / `launch_desc` / `caps` + 函数指针 typedef），带 `static_assert` 校验 48 / 48 / 56 / 340 字节，布局漂移直接编译失败 |
+| `cpp/strata_jni.cpp` | `Java_io_github_adorexue_strata_launcher_core_jni_StrataNative_*` 入口：`dlopen("libstrata.so", RTLD_NOLOAD)` + `dlsym` 取 `stratum_runtime_init` / `stratum_jvm_boot` / `stratum_jvm_run_main_args` / `stratum_jvm_shutdown` / `stratum_runtime_abi_string`；JNI 字符串与数组在调用期间保持存活，退出码经 `IntArray` 回传 |
+| `cpp/CMakeLists.txt` | 只编 `libstrata_jni.so`，链接 `log` 与 `dl`；`abiFilters` 目前只开 `arm64-v8a` |
+| `core/jni/StrataNative.kt` | Kotlin 门面：先 `System.loadLibrary("strata")` 再 `System.loadLibrary("strata_jni")`；库缺失时所有调用返回 `LIBRARY_MISSING(-100)` 而不抛异常 |
+| `core/jni/StrataStatus.kt` | `stratum_status` 常量与可读描述；桥自己补 `-100` 库缺失、`-101` 符号缺失 |
+
 ### 存储访问
 
 实例根 `/storage/emulated/0/Strata/.minecraft` 在应用沙箱外：清单声明
