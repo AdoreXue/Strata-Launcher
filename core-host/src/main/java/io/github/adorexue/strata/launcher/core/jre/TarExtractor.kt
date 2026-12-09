@@ -18,7 +18,7 @@ object TarExtractor {
 
     private class Entry(val name: String, val mode: Int, val size: Long, val type: Char, val linkName: String)
 
-    /** @return number of files and links written. */
+    /** @return number of entries written: files, directories, and links. */
     fun extract(input: InputStream, target: File): Int {
         require(target.isDirectory || target.mkdirs()) { "cannot create ${target.path}" }
         val root = target.canonicalFile
@@ -43,6 +43,7 @@ object TarExtractor {
                     if (!destination.isDirectory && !destination.mkdirs()) {
                         throw IOException("cannot create directory ${entry.name}")
                     }
+                    written++
                 }
                 '2' -> {
                     destination.parentFile?.mkdirs()

@@ -172,7 +172,9 @@ class JreInstaller(
     }
 
     private fun markerLine(source: JreSource): String =
-        "${source.version} ${source.expectedBytes} ${source.expectedSha256.lowercase()}"
+        listOf(source.version, source.expectedBytes.toString(), source.expectedSha256.lowercase())
+            .filter { it.isNotEmpty() }
+            .joinToString(" ")
 
     private fun fail(reason: JreInstallError, detail: String) = JreInstallResult.Failed(reason, detail)
 

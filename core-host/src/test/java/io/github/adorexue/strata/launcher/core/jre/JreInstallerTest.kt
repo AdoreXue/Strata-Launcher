@@ -81,7 +81,8 @@ class JreInstallerTest {
 
     @Test
     fun payloadWithoutJreRootFailsExtraction() {
-        val entries = listOf(TarArchive.entry("jre/bin/java", "x"), TarArchive.entry("other/file", "y"))
+        // Real payload shape, but the top-level directory is payload/ instead of jre/.
+        val entries = listOf(TarArchive.entry("payload/bin/java", "x"), TarArchive.entry("other/file", "y"))
         val installer = JreInstaller(filesDir, cacheDir, FakeFetcher(entries))
         val result = installer.install(source())
 

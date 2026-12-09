@@ -23,9 +23,9 @@ object ClasspathBuilder {
      */
     fun entries(gameDirectory: GameDirectory, instanceId: String, runtimeJars: List<File> = emptyList()): List<File> {
         val libraries = gameDirectory.libraryJars().sortedBy { it.absolutePath }
-        val client = gameDirectory.clientJar(instanceId)
+        val client = gameDirectory.clientJar(instanceId).takeIf { it.isFile }
         val runtime = runtimeJars.filter { it.isFile }.sortedBy { it.name.lowercase() }
-        return (libraries + client + runtime).distinctBy { it.absolutePath }
+        return (libraries + listOfNotNull(client) + runtime).distinctBy { it.absolutePath }
     }
 
     fun classpath(
