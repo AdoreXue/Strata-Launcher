@@ -16,6 +16,7 @@ import io.github.adorexue.strata.launcher.core.jre.JreSource
 import io.github.adorexue.strata.launcher.core.launch.LaunchPlan
 import io.github.adorexue.strata.launcher.core.launch.LaunchPlanBuilder
 import io.github.adorexue.strata.launcher.core.model.LaunchConfig
+import io.github.adorexue.strata.launcher.core.model.LaunchDescriptor
 import io.github.adorexue.strata.launcher.core.model.LaunchStage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -48,18 +49,18 @@ class NativeStrataBackend(
 ) : StrataBackend {
 
     private val session = StrataJvmSession(api)
-    private val events = MutableSharedFlow<BackendEvent>(extraBufferCapacity = 16)
+    private val eventBus = MutableSharedFlow<BackendEvent>(extraBufferCapacity = 16)
 
-    private var plan: LaunchPlan? = null
-    private var config: LaunchConfig? = null
-    private var jreDir: File? = null
+    @Volatile private var plan: LaunchPlan? = null
+    @Volatile private var launchConfig: LaunchConfig? = null
+    @Volatile private var jreDir: File? = null
 
-    override val events: Flow<BackendEvent> = events.asSharedFlow()
+    override val events: Flow<BackendEvent> = eventBus.asSharedFlow()
 
     override suspend fun prepare(config: LaunchConfig, report: (LaunchStage, Int) -> Unit): Boolean =
         withContext(dispatcher) {
             val normalized = config.normalized()
-            this@NativeStrataBackend.config = normalized
+            launchConfig = normalized
 
             report(LaunchStage.VERIFY_FILES, 0)
             if (!normalized.isValid()) {
@@ -76,19 +77,18 @@ class NativeStrataBackend(
             val installed = jreInstaller.install(jreSource) { percent ->
                 report(LaunchStage.PREPARE_JRE, percent.coerceIn(0, 100))
             }
-            val jre = when (installed) {
+            val resolvedJre = when (installed) {
                 is JreInstallResult.Ready -> installed.jreDir
                 is JreInstallResult.Failed -> {
                     publish(BackendEvent.Failed("JRE install failed (${installed.reason.name}): ${installed.detail}"))
                     return@withContext false
                 }
             }
-            jreDir = jre
+            jreDir = resolvedJre
             report(LaunchStage.PREPARE_JRE, 100)
 
             report(LaunchStage.RESOLVE_LIBRARIES, 0)
-            val built = LaunchPlanBuilder.build(normalized, gameDirectory, nativeLibraryDir)
-            when (built) {
+            when (val built = LaunchPlanBuilder.build(normalized, gameDirectory, nativeLibraryDir)) {
                 is LaunchPlanBuilder.Result.Ready -> {
                     plan = built.plan
                     report(LaunchStage.RESOLVE_LIBRARIES, 100)
@@ -101,38 +101,55 @@ class NativeStrataBackend(
             }
         }
 
-    override suspend fun startSession(config: LaunchConfig) {
-        // The VM is created when the surface arrives: booting earlier would build a JVM that has
-        // nothing to draw into if the activity is torn down first.
+    override fun startSession(config: LaunchConfig) {
+        // The VM is created when the surface arrives: booting earlier would build a JVM with nothing
+        // to draw into if the progress activity is torn down first.
+        launchConfig = config.normalized()
     }
 
     override fun attachSurface(surface: Surface) {
-        // The surface itself is handed to the kernel by the presenter layer; here it only marks
-        // the point where a booted VM can finally draw and therefore where main may start.
+        // The surface itself is handed to the kernel's presenter; here it only marks the point where
+        // a booted VM can draw, and therefore where `main` may start.
         beginSession()
-    }
-
-    /** Surface-free half of [attachSurface], so the workflow can be unit-tested. */
-    internal fun beginSession() {
-        val plan = plan ?: return failed("attachSurface before prepare")
-        val jre = jreDir ?: return failed("JRE is not installed")
-        val launch = config ?: return failed("no launch config")
-        publish(BackendEvent.SurfaceAccepted)
-        scope.launch(dispatcher) { runSession(launch, plan, jre) }
     }
 
     override fun detachSurface() {
         // The kernel owns the surface; losing it does not by itself end the session.
     }
 
-    override suspend fun shutdown() {
-        withContext(dispatcher) { session.shutdown() }
-        plan = null
-        config = null
-        jreDir = null
+    override fun runMain(descriptor: LaunchDescriptor): Int {
+        val result = session.runMain(
+            NativeLaunchDescriptor(
+                mainClass = descriptor.mainClass,
+                argv = descriptor.argv,
+                properties = descriptor.properties,
+            ),
+        )
+        if (result.status != StrataStatus.OK) {
+            throw IllegalStateException(
+                "stratum_jvm_run_main_args: ${StrataStatus.describe(result.status)}",
+            )
+        }
+        return result.exitCode
     }
 
-    private suspend fun runSession(launch: LaunchConfig, plan: LaunchPlan, jre: File) {
+    override fun shutdown() {
+        scope.launch(dispatcher) {
+            session.shutdown()
+            clearSession()
+        }
+    }
+
+    /** Surface-free half of [attachSurface], so the workflow can be unit-tested. */
+    internal fun beginSession() {
+        val readyPlan = plan ?: return failed("attachSurface before prepare")
+        val readyJre = jreDir ?: return failed("JRE is not installed")
+        val config = launchConfig ?: return failed("no launch config")
+        publish(BackendEvent.SurfaceAccepted)
+        scope.launch(dispatcher) { runSession(config, readyPlan, readyJre) }
+    }
+
+    private suspend fun runSession(config: LaunchConfig, readyPlan: LaunchPlan, jre: File) {
         val runtimeStatus = session.ensureRuntime(
             NativeRuntimeConfig(
                 nativeLibraryDir = nativeLibraryDir,
@@ -148,21 +165,22 @@ class NativeStrataBackend(
         val bootStatus = session.boot(
             NativeJvmConfig(
                 jreDir = jre.absolutePath,
-                classPath = plan.classPath,
-                maxHeapMb = launch.memoryMegabytes,
-                initialHeapMb = launch.memoryMegabytes / 2,
+                classPath = readyPlan.classPath,
+                maxHeapMb = config.memoryMegabytes,
+                initialHeapMb = config.memoryMegabytes / 2,
             ),
         )
         if (bootStatus != StrataStatus.OK) {
             failed("stratum_jvm_boot: ${StrataStatus.describe(bootStatus)}")
             session.shutdown()
+            clearSession()
             return
         }
         val result: RunMainResult = session.runMain(
             NativeLaunchDescriptor(
-                mainClass = plan.descriptor.mainClass,
-                argv = plan.descriptor.argv,
-                properties = plan.descriptor.properties,
+                mainClass = readyPlan.descriptor.mainClass,
+                argv = readyPlan.descriptor.argv,
+                properties = readyPlan.descriptor.properties,
             ),
         )
         if (result.status == StrataStatus.OK) {
@@ -171,8 +189,11 @@ class NativeStrataBackend(
             failed("stratum_jvm_run_main_args: ${StrataStatus.describe(result.status)}")
         }
         session.shutdown()
+        clearSession()
+    }
+
+    private fun clearSession() {
         plan = null
-        config = null
         jreDir = null
     }
 
@@ -181,6 +202,6 @@ class NativeStrataBackend(
     }
 
     private fun publish(event: BackendEvent) {
-        events.tryEmit(event)
+        eventBus.tryEmit(event)
     }
 }
