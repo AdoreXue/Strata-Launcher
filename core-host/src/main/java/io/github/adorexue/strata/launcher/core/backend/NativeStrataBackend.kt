@@ -1,0 +1,186 @@
+package io.github.adorexue.strata.launcher.core.backend
+
+import android.view.Surface
+import io.github.adorexue.strata.launcher.core.game.GameDirectory
+import io.github.adorexue.strata.launcher.core.jni.NativeJvmConfig
+import io.github.adorexue.strata.launcher.core.jni.NativeLaunchDescriptor
+import io.github.adorexue.strata.launcher.core.jni.NativeRuntimeConfig
+import io.github.adorexue.strata.launcher.core.jni.RunMainResult
+import io.github.adorexue.strata.launcher.core.jni.StrataJvmApi
+import io.github.adorexue.strata.launcher.core.jni.StrataJvmSession
+import io.github.adorexue.strata.launcher.core.jni.StrataNative
+import io.github.adorexue.strata.launcher.core.jni.StrataStatus
+import io.github.adorexue.strata.launcher.core.jre.JreInstallResult
+import io.github.adorexue.strata.launcher.core.jre.JreInstaller
+import io.github.adorexue.strata.launcher.core.jre.JreSource
+import io.github.adorexue.strata.launcher.core.launch.LaunchPlan
+import io.github.adorexue.strata.launcher.core.launch.LaunchPlanBuilder
+import io.github.adorexue.strata.launcher.core.model.LaunchConfig
+import io.github.adorexue.strata.launcher.core.model.LaunchStage
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * The real Strata backend: installs the JRE, builds the launch plan, boots one JVM through the JNI
+ * bridge, runs `main` on a worker thread and reports the exit code.
+ *
+ * Every kernel call blocks, so all of them run on [dispatcher]. Only [events] crosses back to the
+ * UI, and it stays low frequency: a handful of emissions per session, never per frame.
+ */
+class NativeStrataBackend(
+    private val gameDirectory: GameDirectory,
+    private val nativeLibraryDir: String,
+    private val filesDir: File,
+    private val cacheDir: File,
+    private val apiLevel: Int,
+    private val scope: CoroutineScope,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val api: StrataJvmApi = StrataNative,
+    private val jreInstaller: JreInstaller = JreInstaller(filesDir, cacheDir),
+    private val jreSource: JreSource = JreInstaller.DEFAULT_SOURCE,
+) : StrataBackend {
+
+    private val session = StrataJvmSession(api)
+    private val events = MutableSharedFlow<BackendEvent>(extraBufferCapacity = 16)
+
+    private var plan: LaunchPlan? = null
+    private var config: LaunchConfig? = null
+    private var jreDir: File? = null
+
+    override val events: Flow<BackendEvent> = events.asSharedFlow()
+
+    override suspend fun prepare(config: LaunchConfig, report: (LaunchStage, Int) -> Unit): Boolean =
+        withContext(dispatcher) {
+            val normalized = config.normalized()
+            this@NativeStrataBackend.config = normalized
+
+            report(LaunchStage.VERIFY_FILES, 0)
+            if (!normalized.isValid()) {
+                publish(BackendEvent.Failed("launch config is incomplete"))
+                return@withContext false
+            }
+            if (!gameDirectory.hasInstance(normalized.versionId)) {
+                publish(BackendEvent.Failed("instance ${normalized.versionId} is not installed"))
+                return@withContext false
+            }
+            report(LaunchStage.VERIFY_FILES, 100)
+
+            report(LaunchStage.PREPARE_JRE, 0)
+            val installed = jreInstaller.install(jreSource) { percent ->
+                report(LaunchStage.PREPARE_JRE, percent.coerceIn(0, 100))
+            }
+            val jre = when (installed) {
+                is JreInstallResult.Ready -> installed.jreDir
+                is JreInstallResult.Failed -> {
+                    publish(BackendEvent.Failed("JRE install failed (${installed.reason.name}): ${installed.detail}"))
+                    return@withContext false
+                }
+            }
+            jreDir = jre
+            report(LaunchStage.PREPARE_JRE, 100)
+
+            report(LaunchStage.RESOLVE_LIBRARIES, 0)
+            val built = LaunchPlanBuilder.build(normalized, gameDirectory, nativeLibraryDir)
+            when (built) {
+                is LaunchPlanBuilder.Result.Ready -> {
+                    plan = built.plan
+                    report(LaunchStage.RESOLVE_LIBRARIES, 100)
+                    true
+                }
+                is LaunchPlanBuilder.Result.Unavailable -> {
+                    publish(BackendEvent.Failed(built.reason))
+                    false
+                }
+            }
+        }
+
+    override suspend fun startSession(config: LaunchConfig) {
+        // The VM is created when the surface arrives: booting earlier would build a JVM that has
+        // nothing to draw into if the activity is torn down first.
+    }
+
+    override fun attachSurface(surface: Surface) {
+        // The surface itself is handed to the kernel by the presenter layer; here it only marks
+        // the point where a booted VM can finally draw and therefore where main may start.
+        beginSession()
+    }
+
+    /** Surface-free half of [attachSurface], so the workflow can be unit-tested. */
+    internal fun beginSession() {
+        val plan = plan ?: return failed("attachSurface before prepare")
+        val jre = jreDir ?: return failed("JRE is not installed")
+        val launch = config ?: return failed("no launch config")
+        publish(BackendEvent.SurfaceAccepted)
+        scope.launch(dispatcher) { runSession(launch, plan, jre) }
+    }
+
+    override fun detachSurface() {
+        // The kernel owns the surface; losing it does not by itself end the session.
+    }
+
+    override suspend fun shutdown() {
+        withContext(dispatcher) { session.shutdown() }
+        plan = null
+        config = null
+        jreDir = null
+    }
+
+    private suspend fun runSession(launch: LaunchConfig, plan: LaunchPlan, jre: File) {
+        val runtimeStatus = session.ensureRuntime(
+            NativeRuntimeConfig(
+                nativeLibraryDir = nativeLibraryDir,
+                filesDir = filesDir.absolutePath,
+                cacheDir = cacheDir.absolutePath,
+                apiLevel = apiLevel,
+            ),
+        )
+        if (runtimeStatus != StrataStatus.OK) {
+            failed("stratum_runtime_init: ${StrataStatus.describe(runtimeStatus)}")
+            return
+        }
+        val bootStatus = session.boot(
+            NativeJvmConfig(
+                jreDir = jre.absolutePath,
+                classPath = plan.classPath,
+                maxHeapMb = launch.memoryMegabytes,
+                initialHeapMb = launch.memoryMegabytes / 2,
+            ),
+        )
+        if (bootStatus != StrataStatus.OK) {
+            failed("stratum_jvm_boot: ${StrataStatus.describe(bootStatus)}")
+            session.shutdown()
+            return
+        }
+        val result: RunMainResult = session.runMain(
+            NativeLaunchDescriptor(
+                mainClass = plan.descriptor.mainClass,
+                argv = plan.descriptor.argv,
+                properties = plan.descriptor.properties,
+            ),
+        )
+        if (result.status == StrataStatus.OK) {
+            publish(BackendEvent.SessionEnded(result.exitCode))
+        } else {
+            failed("stratum_jvm_run_main_args: ${StrataStatus.describe(result.status)}")
+        }
+        session.shutdown()
+        plan = null
+        config = null
+        jreDir = null
+    }
+
+    private fun failed(message: String) {
+        publish(BackendEvent.Failed(message))
+    }
+
+    private fun publish(event: BackendEvent) {
+        events.tryEmit(event)
+    }
+}
