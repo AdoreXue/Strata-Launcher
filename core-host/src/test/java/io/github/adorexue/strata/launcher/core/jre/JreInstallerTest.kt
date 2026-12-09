@@ -101,16 +101,16 @@ class JreInstallerTest {
 
     @Test
     fun matchingSizeAndChecksumAreAccepted() {
-        val probe = FakeFetcher(archiveEntries)
         val download = File(cacheDir, "probe.tar.xz")
         TarArchive.write(download, archiveEntries)
         val sha = TarArchive.sha256(download)
         val size = download.length()
 
-        val installer = JreInstaller(Files.createTempDirectory("files2").toFile(), cacheDir, FakeFetcher(archiveEntries))
+        val fetcher = FakeFetcher(archiveEntries)
+        val installer = JreInstaller(Files.createTempDirectory("files2").toFile(), cacheDir, fetcher)
         val result = installer.install(source(bytes = size, sha = sha))
 
         assertTrue(result is JreInstallResult.Ready)
-        assertEquals(1, probe.calls)
+        assertEquals(1, fetcher.calls)
     }
 }
