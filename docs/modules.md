@@ -1,5 +1,8 @@
 # 模块与横屏页面清单
 
+本仓库只有三个 Gradle 模块（`app-ui` / `core-host` / `overlay`）。运行时内核 Strata 在另一个仓库，以两份 release 资产
+（`strata-native-arm64-v8a.zip`、`strata-lwjgl-3.3.1-arm64-v8a.zip`）与公开头文件被引入，不是本仓库的模块。
+
 ## 进程内分层
 
 ```
@@ -11,7 +14,7 @@ app-ui (APK)
 
 core-host (library)
   ├─ model/    GameVersion, GameLoader, AccountRef, RendererPath, LaunchConfig, LaunchStage, LaunchState
-  ├─ backend/  StrataBackend（接口）, PlaceholderStrataBackend（占位）
+  ├─ backend/  StrataBackend（接口）, NativeStrataBackend（真实现，经 JNI 调内核 C ABI）, PlaceholderStrataBackend（兜底占位）
   ├─ runtime/  StrataRuntime（唯一状态机）
   ├─ versions/ VersionRepository + PlaceholderVersionRepository
   ├─ settings/ LauncherSettings + SharedPreferencesLauncherSettings

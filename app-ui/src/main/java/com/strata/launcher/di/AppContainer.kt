@@ -32,9 +32,9 @@ class AppContainer(application: Application) {
     /**
      * Where the Strata asset/download side stages the instance; the launcher only reads it.
      *
-     * TODO(strata): the manifest declares MANAGE_EXTERNAL_STORAGE, but until the settings screen
-     * sends the user to the "all files access" toggle, this path is unreadable on Android 11+ and
-     * the home screen stays on placeholder rows. Add that entry before M3 end-to-end testing.
+     * On Android 11+ this path stays unreadable until the user grants all files access; the
+     * settings screen storage category opens that toggle (StorageAccess), and the home screen
+     * falls back to placeholder rows while the directory does not exist.
      */
     val gameDirectory: GameDirectory = GameDirectory.default()
 
