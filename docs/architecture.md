@@ -142,6 +142,8 @@ STRATUM_API stratum_status stratum_jvm_run_main_args(const stratum_launch_desc* 
 | `game/GameScanner.kt` | 把磁盘状态投影成主页行（加载器由实例 id 推断、模组数 `mods/*.jar`、是否已安装） |
 | `json/Json.kt` | 手写 JSON 解析器，避免为一个 manifest 引入依赖 |
 | `versions/FileVersionRepository.kt` | 在 IO 线程扫描，结果进 `StateFlow`；扫描进行中重复调用直接复用 |
+| `launch/LaunchPlan.kt` | 一次启动所需的全部输入：`classPath`（喂 `stratum_jvm_boot` 的 config）+ `descriptor`（喂 `stratum_jvm_run_main_args`）+ 目录与 assetIndex |
+| `launch/LaunchPlanBuilder.kt` | `LaunchConfig` + 磁盘 → `LaunchPlan`，失败时给出可读原因（config 不完整 / 缺客户端 jar / 缺 assetIndex / classpath 为空） |
 
 `--assetIndex` 从实例 json 读（1.20.1 为 `5`），不再写死。实例根默认
 `/storage/emulated/0/Strata/.minecraft`（`GameDirectory.DEFAULT_ROOT_PATH`），目录不存在时主页

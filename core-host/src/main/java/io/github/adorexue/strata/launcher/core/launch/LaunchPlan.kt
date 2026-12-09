@@ -1,5 +1,7 @@
 package io.github.adorexue.strata.launcher.core.launch
 
+import io.github.adorexue.strata.launcher.core.model.LaunchDescriptor
+
 /**
  * Everything the runtime needs to boot a JVM and run one instance's main class, resolved from disk.
  *
