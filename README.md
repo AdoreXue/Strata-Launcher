@@ -51,6 +51,13 @@ Android 上的 Minecraft Java 版启动器前端。它只负责账号、版本�
   → `:app-ui:assembleDebug` → `aapt2 dump badging` 打印真实 `package` → 上传 `strata-launcher-debug` 产物
 - 仓库不包含 Gradle Wrapper（无可靠渠道提交 `gradle-wrapper.jar`），CI 用 `gradle/actions/setup-gradle` 直接提供 Gradle 8.11.1
 
+## 版本号
+
+版本号规则与内核（strata-runtime）完全一致，没有手工计数器：`VERSION` 存 `x.y.z`，`VERSION-BASELINE` 存这条线
+起始的 CI 运行号，构建时 `versionName = <VERSION>-alpha.<运行号 - baseline>`、`versionCode = 10000 + 运行号`；
+PR 构建是 `<VERSION>-pr<号>`（code 1），本地构建是 `<VERSION>-alpha.local`（code 1）。CI 会断言 APK 里的
+versionName/versionCode 与计算结果一致。换线流程见 [docs/versioning.md](docs/versioning.md)。
+
 ## 资产与运行时目录
 
 - CI 从内核的两个 release 包拉资产，按各自 `MANIFEST.json` 的 `files[]` 逐条核对 size + sha256，不按文件名猜数量。
