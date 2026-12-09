@@ -28,6 +28,17 @@ static_assert(sizeof(stratum_jvm_config) == 48, "stratum_jvm_config layout drift
 static_assert(sizeof(stratum_launch_desc) == 56, "stratum_launch_desc layout drifted");
 static_assert(sizeof(stratum_caps) == 340, "stratum_caps layout drifted");
 
+/* The kernel publishes function declarations but no pointer typedefs, so the bridge names the
+ * shapes it resolves with dlsym. Keep these in sync with include/strata/strata.h: a signature
+ * change there must hurt here at compile time, not at call time. */
+typedef stratum_status (*stratum_runtime_init_fn)(const stratum_runtime_config* cfg);
+typedef void (*stratum_runtime_shutdown_fn)(void);
+typedef const char* (*stratum_runtime_abi_string_fn)(void);
+typedef stratum_status (*stratum_jvm_boot_fn)(const stratum_jvm_config* cfg);
+typedef stratum_status (*stratum_jvm_run_main_args_fn)(const stratum_launch_desc* desc,
+                                                       int32_t* out_exit_code);
+typedef stratum_status (*stratum_jvm_shutdown_fn)(void);
+
 namespace {
 
 constexpr const char* kRuntimeLibrary = "libstrata.so";

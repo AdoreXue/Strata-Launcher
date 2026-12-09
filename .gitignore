@@ -16,3 +16,7 @@ local.properties
 # Fetched from the strata-runtime releases by scripts/fetch_native_assets.py at build time.
 /app-ui/src/main/jniLibs/
 /app-ui/src/main/assets/lwjgl/
+
+# Python bytecode from the CI helper scripts
+__pycache__/
+*.pyc
