@@ -43,5 +43,9 @@ dependencies {
     api(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core.ktx)
 
+    // Pure-Java XZ decoder: .tar.xz is what the JRE release assets ship as and Android has no
+    // system decompressor. Small (about 120 KB) and JVM-testable, which a hand-written decoder would not be.
+    implementation(libs.xz)
+
     testImplementation(libs.junit)
 }
