@@ -238,6 +238,21 @@ ABI 对调用顺序有硬性要求，所以顺序状态不放给各个调用方�
 `ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION` → `ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION`
 → 应用详情页逐级降级打开；API 26–29 走传统运行时权限。未授权时主页停在占位列表。
 
+### 启动日志与内核 log sink（已落地）
+
+「点启动没反应」这类现场无法靠 logcat 复现，所以每次启动都留一份可导出的追踪文件。
+
+| 组件 | 位置 | 职责 |
+| --- | --- | --- |
+| `LaunchTrace` | `core-host/.../core/log/` | 一次启动一个文件 `filesDir/logs/launch-yyyyMMdd-HHmmss.log`，逐行 `时间 [tag] 消息` 并立即 flush；可选镜像到 `/sdcard/Strata/logs/launcher.log`（无权限时静默跳过，30s 退避重试）；`log(tag, msg, throwable)` 把栈逐行写成 `[stack]` |
+| `strata_jni.cpp` 的 `kernelLogSink` | `core-host/src/main/cpp/` | 填进 `stratum_runtime_config.log_sink`（不再是 NULL），内核 native 日志落同一个文件；`FILE*` + `std::mutex` 保证跨线程安全，每行 `fflush`；同时仍写 logcat |
+| `StrataNative.startFileLog(path)` | `core-host/.../core/jni/` | `Java_..._nativeStartFileLog` 打开/轮转桥的日志文件，失败返回 `LOG_FILE_UNAVAILABLE (-102)` |
+| `LaunchLogSharer` | `app-ui/.../ui/common/` | 用 `FileProvider`（`${applicationId}.fileprovider` + `res/xml/file_paths.xml`）把最新日志交给分享面板 |
+
+记录范围：点击启动（版本 id / 内存 / 渲染器 / 账号类型 / 当前状态）、每次 `LaunchState` 迁移及原因、
+`prepare` 各阶段、`stratum_runtime_init` / `stratum_jvm_boot` / `stratum_jvm_run_main_args` 的返回码与 `abi` 版本、
+异常栈。设置页「存储访问」分类底部有开关（默认开）与「导出启动日志」按钮。
+
 ### 实例扫描与 classpath（已落地）
 
 内核侧对 classpath 位置已定案：**它不属于 `stratum_launch_desc`**，而在 `stratum_jvm_config` 的
