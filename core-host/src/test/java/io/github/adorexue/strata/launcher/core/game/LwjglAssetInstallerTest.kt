@@ -5,12 +5,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.InputStream
-import java.nio.file.Files
 
 class LwjglAssetInstallerTest {
 
-    private val destination = Files.createTempDirectory("lwjgl").toFile().resolve("jars")
+    private val destination = File(System.getProperty("java.io.tmpdir") ?: "/tmp", "lwjgl-test-${System.nanoTime()}").resolve("jars")
 
     private class FakeAssets(
         private val jars: Map<String, ByteArray>,
@@ -61,7 +61,7 @@ class LwjglAssetInstallerTest {
 
         assertTrue(result is LwjglInstallResult.Failed)
         assertTrue((result as LwjglInstallResult.Failed).reason.contains("sha256 mismatch"))
-        assertFalse(destination.resolve("lwjgl-3.3.1.jar").toFile().isFile)
+        assertFalse(destination.resolve("lwjgl-3.3.1.jar").isFile)
     }
 
     @Test
@@ -80,9 +80,9 @@ class LwjglAssetInstallerTest {
     fun `a deleted jar is copied again`() {
         val assets = FakeAssets(mapOf("lwjgl-3.3.1.jar" to "a".toByteArray()))
         LwjglAssetInstaller.install(assets, destination)
-        destination.resolve("lwjgl-3.3.1.jar").toFile().delete()
+        destination.resolve("lwjgl-3.3.1.jar").delete()
 
         assertTrue(LwjglAssetInstaller.install(assets, destination) is LwjglInstallResult.Ready)
-        assertTrue(destination.resolve("lwjgl-3.3.1.jar").toFile().isFile)
+        assertTrue(destination.resolve("lwjgl-3.3.1.jar").isFile)
     }
 }
