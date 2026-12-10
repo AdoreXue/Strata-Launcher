@@ -21,6 +21,7 @@ import com.strata.launcher.core.jre.JreInstaller
 import com.strata.launcher.core.jre.JreSource
 import com.strata.launcher.core.launch.LaunchPlan
 import com.strata.launcher.core.launch.LaunchPlanBuilder
+import com.strata.launcher.core.log.LaunchHeartbeat
 import com.strata.launcher.core.log.LaunchTrace
 import com.strata.launcher.core.model.LaunchConfig
 import com.strata.launcher.core.model.LaunchDescriptor
@@ -66,6 +67,10 @@ class NativeStrataBackend(
     /** True between SurfaceAccepted and the end of the session; [shutdown] reports the end. */
     @Volatile
     private var sessionActive: Boolean = false
+
+    /** Ticks while `main` runs, so a silent stop can be told from a hang. Null between launches. */
+    @Volatile
+    private var heartbeat: LaunchHeartbeat? = null
 
     private val session = StrataJvmSession(api)
 
@@ -174,6 +179,10 @@ class NativeStrataBackend(
     override fun shutdown() {
         val hadSession = sessionActive
         sessionActive = false
+        // The activity is going away; a tick thread outliving it would only keep writing about a
+        // process that no longer has a launch behind it.
+        heartbeat?.stop("shutdown requested")
+        heartbeat = null
         trace?.log(TAG, "shutdown requested (session active=" + hadSession + ")")
         scope.launch(dispatcher) {
             session.shutdown()
@@ -241,13 +250,28 @@ class NativeStrataBackend(
             return
         }
         logArgv(readyPlan.descriptor)
-        val result: RunMainResult = session.runMain(
-            NativeLaunchDescriptor(
-                mainClass = readyPlan.descriptor.mainClass,
-                argv = readyPlan.descriptor.argv,
-                properties = readyPlan.descriptor.properties,
-            ),
-        )
+        /* A launch can end without an exit code and without a crash report: the trace stops on the
+         * same line whether the process was killed or is merely stuck, and only the heartbeat tells
+         * those apart. It starts on this thread so no adoption work happens between the last argument
+         * and the first tick. */
+        val beat = startHeartbeat()
+        val result: RunMainResult
+        try {
+            result = session.runMain(
+                NativeLaunchDescriptor(
+                    mainClass = readyPlan.descriptor.mainClass,
+                    argv = readyPlan.descriptor.argv,
+                    properties = readyPlan.descriptor.properties,
+                ),
+            )
+        } catch (error: Throwable) {
+            beat?.stop("runMain threw " + error.javaClass.name + ": " + error.message)
+            heartbeat = null
+            throw error
+        }
+        beat?.stop()
+        heartbeat = null
+        trace?.log(TAG, "heartbeat stopped: " + (beat?.path ?: "not started"))
         trace?.log(TAG, "stratum_jvm_run_main_args -> " + StrataStatus.describe(result.status) + " exit=" + result.exitCode)
         if (result.status == StrataStatus.OK) {
             publish(BackendEvent.SessionEnded(result.exitCode))
@@ -275,6 +299,21 @@ class NativeStrataBackend(
         "-Xlog:class+init=info:file=" + diagnosticLog("init.log"),
         "-Xlog:class+load=info:file=" + diagnosticLog("cload.log"),
     )
+
+    /**
+     * Starts the liveness ticks beside the other diagnostics, or returns null when the directory is
+     * not writable. Nothing here can fail the launch: a heartbeat that is missing only costs evidence.
+     */
+    private fun startHeartbeat(): LaunchHeartbeat? {
+        val beat = LaunchHeartbeat(File(diagnosticDirectory(), HEARTBEAT_FILE))
+        beat.start()
+        if (!beat.isRunning) {
+            trace?.log(TAG, "heartbeat could not be written to " + beat.path)
+            return null
+        }
+        heartbeat = beat
+        return beat
+    }
 
     /** `hs_err_<pid>.log` beside the mirror, so every crashed launch leaves its own report. */
     private fun errorFilePattern(): String {
@@ -382,6 +421,9 @@ class NativeStrataBackend(
 
     private companion object {
         const val ARGUMENT_LOG_LIMIT = 96
+
+        /** Written beside the trace mirror; the file name the log is read under after a launch. */
+        const val HEARTBEAT_FILE = "heartbeat.log"
         const val DEFAULT_LOG_DIRECTORY = "/storage/emulated/0/Strata/logs"
         const val TAG = "StrataBackend"
         const val STOPPED_EXIT_CODE = -1
