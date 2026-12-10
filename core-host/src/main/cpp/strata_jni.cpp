@@ -60,6 +60,10 @@ constexpr int32_t kBridgeInvalidArgument = -102;
  */
 std::mutex gLogMutex;
 FILE* gLogFile = nullptr;
+/* Optional second destination: the user-visible mirror the launcher also writes to. Kernel lines used
+ * to stop at the private launch file, which is unreadable without root on a device, so a failed boot
+ * left no native evidence anywhere the launcher could show. */
+FILE* gMirrorFile = nullptr;
 
 const char* levelName(int level) {
     switch (level) {
@@ -89,9 +93,17 @@ void kernelLogSink(int level, const char* message) {
     localtime_r(&seconds, &localTime);
     char stamp[32];
     strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &localTime);
-    fprintf(gLogFile, "%s.%03ld [kernel:%s] %s\n", stamp, static_cast<long>(now.tv_usec / 1000),
-            levelName(level), message);
-    fflush(gLogFile);
+    char line[1200];
+    snprintf(line, sizeof(line), "%s.%03ld [kernel:%s] %s", stamp,
+             static_cast<long>(now.tv_usec / 1000), levelName(level), message);
+    if (gLogFile != nullptr) {
+        fprintf(gLogFile, "%s\n", line);
+        fflush(gLogFile);
+    }
+    if (gMirrorFile != nullptr) {
+        fprintf(gMirrorFile, "%s\n", line);
+        fflush(gMirrorFile);
+    }
 }
 
 int32_t openLogFile(const std::string& path) {
@@ -107,6 +119,25 @@ int32_t openLogFile(const std::string& path) {
     gLogFile = fopen(path.c_str(), "a");
     if (gLogFile == nullptr) {
         LOGE("cannot open the launch log at %s", path.c_str());
+        return kBridgeInvalidArgument;
+    }
+    return 0;
+}
+
+int32_t openMirrorFile(const std::string& path) {
+    std::lock_guard<std::mutex> guard(gLogMutex);
+    if (gMirrorFile != nullptr) {
+        fflush(gMirrorFile);
+        fclose(gMirrorFile);
+        gMirrorFile = nullptr;
+    }
+    if (path.empty()) {
+        /* An empty path simply disables the mirror; the private file keeps working. */
+        return 0;
+    }
+    gMirrorFile = fopen(path.c_str(), "a");
+    if (gMirrorFile == nullptr) {
+        LOGE("cannot open the mirror log at %s", path.c_str());
         return kBridgeInvalidArgument;
     }
     return 0;
@@ -333,6 +364,11 @@ Java_com_strata_launcher_core_jni_StrataNative_nativeJvmShutdown(JNIEnv*, jobjec
 JNIEXPORT jint JNICALL Java_com_strata_launcher_core_jni_StrataNative_nativeStartFileLog(
         JNIEnv* env, jobject, jstring path) {
     return openLogFile(toStd(env, path));
+}
+
+JNIEXPORT jint JNICALL Java_com_strata_launcher_core_jni_StrataNative_nativeStartMirrorLog(
+        JNIEnv* env, jobject, jstring path) {
+    return openMirrorFile(toStd(env, path));
 }
 
 JNIEXPORT jstring JNICALL
