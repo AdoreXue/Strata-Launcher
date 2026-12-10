@@ -21,7 +21,7 @@ import java.util.Locale
  */
 class LaunchTrace(
     private val logDirectory: File,
-    private val mirrorFile: File? = null,
+    val mirrorFile: File? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -83,6 +83,9 @@ class LaunchTrace(
     fun currentFile(): File? = synchronized(lock) { sessionFile }
 
     fun currentPath(): String? = currentFile()?.absolutePath
+
+    /** Where the user-visible mirror lives, or null when this build has no mirror at all. */
+    val mirrorPath: String? get() = mirrorFile?.absolutePath
 
     /** Newest first, so an export can fall back to the previous launch if this one died mid-write. */
     fun recentFiles(limit: Int = 10): List<File> {
