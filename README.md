@@ -70,36 +70,4 @@ versionName/versionCode 与计算结果一致。换线流程见 [docs/versioning
 - 启动参数：`nativeLibraryDir` 同时写进 `java.library.path` 与 `org.lwjgl.librarypath`，并设
   `org.lwjgl.opengl.libname=libGL.so`（内核的路径 A 直转库）。
 
-## 第一版范围
 
-- 主页：版本列表（左 40%）+ 详情面板（右 60%），可启动；实例目录存在时读磁盘真实版本，否则显示占位行
-- 账户：离线账户可切换；微软登录仍是占位
-- 下载：两个占位面板（版本下载、模组/资源），等内核的下载管线
-- 设置：Java 版本、内存分配、渲染器路径 A/B、悬浮窗开关（含系统授权入口）、所有文件访问权限入口、
-  启动日志开关（默认开）与「导出启动日志」
-- 启动流程：点击启动 → `StrataRuntime.launch()` → 横屏全屏进度页 → 交出 Surface → 会话运行后整个 task 退后台（有悬浮窗权限时）→ 会话结束停服务并回到启动器
-
-## 验收标准
-
-1. **横屏锁定**：Manifest 两个 Activity 都是 `screenOrientation="landscape"`，竖屏分支零代码
-2. **冷启动**：SplashScreen API 品牌色，无白屏；主页首帧后即可交互（列表数据同步给出，无网络阻塞）
-3. **列表流畅**：`ListAdapter` + `DiffUtil`，选中态通过 `submitList` 更新，滚动无整表刷新
-4. **启动后 UI 完全停止**：进入 `Running` 后不再有 View 更新、动画、定时器或轮询（`hasRetreated` 短路 + `repeatOnLifecycle`）
-5. **ViewBinding 生命周期**：所有 Fragment 在 `onDestroyView()` 置空 binding 并解绑 adapter
-6. **安全区**：`MainActivity` 对 `systemBars | displayCutout` 施加 padding；启动页隐藏系统栏
-7. **无后端逻辑**：JVM / Surface / GL 相关实现在本仓库为零，只经 `StrataBackend` 与 JNI 桥调用内核
-
-## 里程碑
-
-| 里程碑 | 内容 | 状态 |
-| --- | --- | --- |
-| M1 | 骨架与横屏启动器 UI，CI 出 debug APK | 完成 |
-| M2 | 接上内核 C ABI（真 JVM / 真 Surface）与真资产 | 完成（`NativeStrataBackend` 在 `StrataNative.isAvailable` 时启用） |
-| M3 | 真启动 Minecraft 1.20.1 到主菜单并创建世界 | **进行中**：装 debug APK，指到 `/storage/emulated/0/Strata/.minecraft/`，离线账号跑 1.20.1 |
-
-## 还没做的（`TODO(strata)`）
-
-- 微软设备码登录，令牌交给内核，启动器不留凭据
-- 版本管理（创建 / 导入 / 下载）与下载管线进度事件
-- 悬浮窗真实渲染内容（当前只画一帧占位）
-- 渲染器路径 B（Zink / Turnip）在内核侧尚未实现，设置项只是开关

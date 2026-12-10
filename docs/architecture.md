@@ -50,34 +50,11 @@ HomeFragment            StrataRuntime        StrataBackend        LaunchProgress
 | `Exited(versionId, exitCode)` | `SessionEnded` | 结果面板 / 回到启动器 |
 | `Failed(message)` | `Failed` 或配置非法 | 结果面板显示错误 |
 
-## 里程碑
-
-### M1 — 骨架与横屏启动器 UI（本仓库当前进度）
-
-全横屏、单 Activity + NavigationRail、四页分栏、状态收敛、CI 出 debug APK。
-后端为占位实现，点启动能走完 Preparing → AwaitingSurface → Running → Exited 全流程。
-
-### M2 — 真实数据与悬浮窗
-
-- `StrataBackend` 接上 Strata 的 C ABI 函数表（符号前缀 `stratum_`）。
-- 版本列表换成磁盘上的真实实例；下载管线由 Strata 提供事件。
-- 悬浮窗从占位一帧改为真实 Surface 转发。
-
-### M3 — 真启动 Minecraft 1.20.1 到主菜单（硬里程碑）
+## 内核接口（ABI 0.3.0，已定稿）
 
 启动闭环由本仓库负责，Strata 内核只提供能力，本仓库不写任何内核代码、不改
-`strata-runtime` 仓库。
-
-前置事实：
-
-- 用户机器上已有游戏目录 `/storage/emulated/0/Strata/.minecraft/`：原版 1.20.1，
-  assets 约 633 MB 齐全，离线账号；但 `libraries/` 里**没有** `org/lwjgl/` 的 jar。
-- LWJGL 3.3.1 的 Java jar 与 Android arm64 原生库由内核/资产侧提供并打包，启动器只负责
-  把它们拼进 classpath 与 JVM 参数。
-- 内核侧计划提供可传 `String[] args` 与系统属性（`-Dorg.lwjgl.*`、`java.library.path`、
-  `gameDir` 等）的 C ABI 入口 `stratum_jvm_run_main_args`。
-
-### M3 的内核接口（ABI 0.3.0，已定稿）
+`strata-runtime` 仓库。接口由可传 `String[] args` 与系统属性（`-Dorg.lwjgl.*`、
+`java.library.path`、`gameDir` 等）的 C ABI 入口 `stratum_jvm_run_main_args` 承接。
 
 ```c
 #define STRATUM_LAUNCH_DESC_VERSION 1u
@@ -108,7 +85,7 @@ STRATUM_API stratum_status stratum_jvm_run_main_args(const stratum_launch_desc* 
   `java.library.path = <nativeLibraryDir>`、`org.lwjgl.librarypath = <nativeLibraryDir>`、
   `org.lwjgl.opengl.libname = libGL.so`；若原生库改为 assets 解压目录，则该目录必须对 app 可读。
 
-启动器侧的对应实现（已落地，M1 阶段即为占位）：
+启动器侧的对应实现（已落地）：
 
 - `core/model/LaunchDescriptor.kt`：`stratum_launch_desc` 的一比一 Kotlin 投影
   （`mainClass` / `argv` / `properties`；`struct_size`、`desc_version`、`flags`、`reserved0`
