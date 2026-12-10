@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 /**
  * The real Strata backend: installs the JRE, builds the launch plan, boots one JVM through the JNI
@@ -209,10 +210,19 @@ class NativeStrataBackend(
             return
         }
         trace?.log(TAG, "stratum_runtime_init -> " + StrataStatus.describe(runtimeStatus) + " abi=" + api.abiVersion())
+        /* Straight through to JNI_CreateJavaVM, which is called with ignoreUnrecognized = false, so a
+         * typo in these words fails the boot loudly instead of being dropped. They exist because a
+         * fatal JVM fault before main's first line used to leave nothing behind: ErrorFile makes HotSpot
+         * write a hs_err report with the faulting frame, and -UseSignalChaining keeps HotSpot's own
+         * SIGSEGV handler instead of letting libjsig hand the signal to ART, which kills the process
+         * silently. Both stay visible in the trace so either one can be reverted on its own. */
+        val vmArgs = diagnosticVmArgs()
+        trace?.log(TAG, "jvm vm_args(" + vmArgs.size + "): " + vmArgs.joinToString(" "))
         val bootStatus = session.boot(
             NativeJvmConfig(
                 jreDir = jre.absolutePath,
                 classPath = readyPlan.classPath,
+                vmArgs = vmArgs,
                 maxHeapMb = config.memoryMegabytes,
                 initialHeapMb = config.memoryMegabytes / 2,
             ),
@@ -229,6 +239,7 @@ class NativeStrataBackend(
             clearSession()
             return
         }
+        logArgv(readyPlan.descriptor)
         val result: RunMainResult = session.runMain(
             NativeLaunchDescriptor(
                 mainClass = readyPlan.descriptor.mainClass,
@@ -244,6 +255,47 @@ class NativeStrataBackend(
         }
         session.shutdown()
         clearSession()
+    }
+
+    /**
+     * The two diagnostic vm_args, in the order they are handed to the VM.
+     *
+     * The ErrorFile lives next to the trace mirror when this build has one, which is the directory a
+     * user would already look in after a failed launch.
+     */
+    private fun diagnosticVmArgs(): List<String> = listOf(
+        "-XX:ErrorFile=" + errorFilePattern(),
+        "-XX:-UseSignalChaining",
+    )
+
+    /** `hs_err_<pid>.log` beside the mirror, so every crashed launch leaves its own report. */
+    private fun errorFilePattern(): String {
+        val mirror = trace?.mirrorPath
+        val directory = mirror?.let { path -> File(path).parentFile } ?: File(DEFAULT_LOG_DIRECTORY)
+        return File(directory, "hs_err_%p.log").absolutePath
+    }
+
+    /**
+     * Records argv element by element before the kernel hands it to `main`.
+     *
+     * `NewStringUTF` aborts the VM when a byte sequence is not valid modified UTF-8, and a shell-quoted
+     * word pasted into a username field is exactly how that happens. Values are truncated and control
+     * characters are escaped, because the point is to spot a bad byte, not to copy the argument.
+     */
+    private fun logArgv(descriptor: LaunchDescriptor) {
+        descriptor.argv.forEachIndexed { index, argument ->
+            trace?.log(TAG, "argv[" + index + "] " + describeArgument(argument))
+        }
+    }
+
+    private fun describeArgument(argument: String): String {
+        val escaped = buildString {
+            argument.take(ARGUMENT_LOG_LIMIT).forEach { character ->
+                append(if (character.isISOControl()) String.format(Locale.US, "\\u%04x", character.code) else character.toString())
+            }
+        }
+        val truncated = if (argument.length > ARGUMENT_LOG_LIMIT) "..." else ""
+        return "'" + escaped + truncated + "' (" + argument.length + " chars)"
     }
 
     /**
@@ -313,6 +365,8 @@ class NativeStrataBackend(
     }
 
     private companion object {
+        const val ARGUMENT_LOG_LIMIT = 96
+        const val DEFAULT_LOG_DIRECTORY = "/storage/emulated/0/Strata/logs"
         const val TAG = "StrataBackend"
         const val STOPPED_EXIT_CODE = -1
     }
