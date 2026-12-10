@@ -22,6 +22,7 @@ import com.strata.launcher.ui.common.lastPlayedText
 import com.strata.launcher.ui.common.loaderLabel
 import com.strata.launcher.ui.common.toast
 import com.strata.launcher.ui.launch.LaunchProgressActivity
+import com.strata.launcher.ui.settings.StorageAccess
 import kotlinx.coroutines.launch
 
 /**
@@ -111,6 +112,16 @@ class HomeFragment : Fragment() {
 
     private fun launch(version: GameVersion) {
         val container = appContainer
+        // A reinstall clears the all-files grant, and without it every path under /sdcard/Strata is
+        // invisible: the instance looks missing and the JRE pack unreachable. Both used to surface as
+        // something else ("instance 1.20.1 is not installed", or a 30 s download timeout), so say
+        // what is actually wrong and open the one toggle that fixes it.
+        if (!StorageAccess.isGranted(requireContext())) {
+            container.launchTrace.log("Home", "launch blocked: shared storage is not readable")
+            requireContext().toast(getString(R.string.launch_rejected_storage))
+            StorageAccess.openAllFilesAccessSettings(requireContext())
+            return
+        }
         val settings = container.settings.state.value
         val config = LaunchConfig(
             versionId = version.id,

@@ -62,8 +62,11 @@ versionName/versionCode 与计算结果一致。换线流程见 [docs/versioning
 
 - CI 从内核的两个 release 包拉资产，按各自 `MANIFEST.json` 的 `files[]` 逐条核对 size + sha256，不按文件名猜数量。
 - 打进 APK：7 个 LWJGL jar 进 `assets/lwjgl/jars/`，9 个 `.so`（4 内核 + 5 LWJGL）进 `jniLibs/arm64-v8a/`。
-- 首次启动：`JreInstaller` 下载 JRE（校验大小与 sha256、解压 `.tar.xz` 到 `filesDir/jre/<version>/jre`），
-  `LwjglAssetInstaller` 把 jar 复制出来并再核一次 MANIFEST。
+- 首次启动：`JreInstaller` 先找手机上的 `/sdcard/Strata/jre-pack/<version>/`（离线优先，拷贝进
+  `filesDir/jre/<version>/jre`，因为 Android 不允许 `dlopen` 卡上的 `libjvm.so`），没有再下载
+  `.tar.xz`（核大小与 sha256）；`LwjglAssetInstaller` 把 jar 复制出来并再核一次 MANIFEST。
+- 签名：所有构建固定用 `signing/strata-debug.jks`，新包能直接覆盖旧包；换密钥会让已装设备必须卸载，
+  见 [docs/signing.md](docs/signing.md)。
 - 启动参数：`nativeLibraryDir` 同时写进 `java.library.path` 与 `org.lwjgl.librarypath`，并设
   `org.lwjgl.opengl.libname=libGL.so`（内核的路径 A 直转库）。
 

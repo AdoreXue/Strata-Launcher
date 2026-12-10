@@ -99,4 +99,5 @@
     <string name="launch_progress_percent">%1$d%%</string>
     <string name="launch_rejected_running">游戏已经在运行，请先退出当前会话</string>
     <string name="launch_rejected_config">启动配置不完整，请检查账户设置</string>
+    <string name="launch_rejected_storage">需要「所有文件访问权限」才能读取 /sdcard/Strata 里的实例和 JRE，正在打开授权页</string>
 </resources>

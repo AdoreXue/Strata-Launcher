@@ -115,6 +115,22 @@ jobs:
             || { echo "::error::apk versionName is not ${STRATA_VERSION_NAME}"; exit 1; }
           echo "version ok: ${STRATA_VERSION_NAME} (${STRATA_VERSION_CODE})"
 
+      # Every alpha must carry the same certificate: Android treats two builds under different keys
+      # as two different apps, so an upgrade would fail with INSTALL_FAILED_UPDATE_INCOMPATIBLE and
+      # the user would have to uninstall, losing the extracted JRE and the all-files grant. Pin the
+      # digest so a regenerated or lost signing/strata-debug.jks cannot ship quietly.
+      - name: Verify signing key
+        run: |
+          APK=$(ls app-ui/build/outputs/apk/debug/*.apk | head -1)
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          FP=$("$APKSIGNER" verify --print-certs "$APK" \
+            | grep -m1 "Signer #1 certificate SHA-256 digest" | awk '{print $NF}')
+          echo "signer sha256: $FP"
+          EXPECTED=abef268e3d8eb01d4678cc3a1aa5c9105a6f09b8e1f10dcf1dcaa5a351807c76
+          [ "$FP" = "$EXPECTED" ] \
+            || { echo "::error::apk is not signed with signing/strata-debug.jks (the phone would refuse the upgrade)"; exit 1; }
+          echo "signing ok: $EXPECTED"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

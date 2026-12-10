@@ -23,6 +23,21 @@ val releaseLine: String = rootProject.file("VERSION")
 val launcherVersionName: String = ciVersionName ?: "$releaseLine-alpha.local"
 val launcherVersionCode: Int = ciVersionCode ?: 1
 
+/**
+ * One signing key for every build of this app (signing/strata-debug.jks, docs/signing.md).
+ *
+ * An alpha is installed over the previous one on a phone that also holds the extracted JRE copy and
+ * the all-files grant. Gradle's default debug key is generated per machine and therefore per CI run,
+ * and to Android two builds under different keys are two different apps: the install dies with
+ * INSTALL_FAILED_UPDATE_INCOMPATIBLE, and the only way forward is to uninstall, which wipes filesDir
+ * (the 130 MB JRE) and the permission. A committed key keeps the upgrade in place.
+ */
+val strataSigningKey: File = rootProject.file("signing/strata-debug.jks")
+require(strataSigningKey.isFile) {
+    "signing/strata-debug.jks is missing; every build must be signed with the same key or the " +
+        "phone refuses to upgrade an installed alpha (see docs/signing.md)"
+}
+
 android {
     namespace = "com.strata.launcher"
     compileSdk = 35
@@ -56,6 +71,16 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+        }
+    }
+
+    signingConfigs {
+        // Replace the per-machine debug key AGP would generate with the committed one.
+        getByName("debug") {
+            storeFile = strataSigningKey
+            storePassword = "strata-alpha"
+            keyAlias = "strata"
+            keyPassword = "strata-alpha"
         }
     }
 
