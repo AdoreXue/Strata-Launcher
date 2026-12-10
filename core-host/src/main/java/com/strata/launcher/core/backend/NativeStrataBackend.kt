@@ -215,7 +215,8 @@ class NativeStrataBackend(
          * fatal JVM fault before main's first line used to leave nothing behind: ErrorFile makes HotSpot
          * write a hs_err report with the faulting frame, and -UseSignalChaining keeps HotSpot's own
          * SIGSEGV handler instead of letting libjsig hand the signal to ART, which kills the process
-         * silently. Both stay visible in the trace so either one can be reverted on its own. */
+         * silently. The class-init and class-load logs name the class the VM was initializing when it
+         * stopped. Every word stays visible in the trace so any one can be reverted on its own. */
         val vmArgs = diagnosticVmArgs()
         trace?.log(TAG, "jvm vm_args(" + vmArgs.size + "): " + vmArgs.joinToString(" "))
         val bootStatus = session.boot(
@@ -258,21 +259,36 @@ class NativeStrataBackend(
     }
 
     /**
-     * The two diagnostic vm_args, in the order they are handed to the VM.
+     * The diagnostic vm_args, in the order they are handed to the VM.
      *
-     * The ErrorFile lives next to the trace mirror when this build has one, which is the directory a
-     * user would already look in after a failed launch.
+     * Every file they name lives next to the trace mirror when this build has one, which is the
+     * directory a user would already look in after a failed launch.
+     *
+     * The class-init and class-load logs answer a failure that leaves nothing else behind: the VM
+     * prints "reading the static main method" and then dies inside `GetStaticMethodID`, which
+     * initializes the main class first. Whichever class last entered `<clinit>` in init.log is where
+     * it stopped, even when the process dies without a hs_err report.
      */
     private fun diagnosticVmArgs(): List<String> = listOf(
         "-XX:ErrorFile=" + errorFilePattern(),
         "-XX:-UseSignalChaining",
+        "-Xlog:class+init=info:file=" + diagnosticLog("init.log"),
+        "-Xlog:class+load=info:file=" + diagnosticLog("cload.log"),
     )
 
     /** `hs_err_<pid>.log` beside the mirror, so every crashed launch leaves its own report. */
     private fun errorFilePattern(): String {
+        return File(diagnosticDirectory(), "hs_err_%p.log").absolutePath
+    }
+
+    /** One of the VM's own log files, named beside the mirror. */
+    private fun diagnosticLog(name: String): String {
+        return File(diagnosticDirectory(), name).absolutePath
+    }
+
+    private fun diagnosticDirectory(): File {
         val mirror = trace?.mirrorPath
-        val directory = mirror?.let { path -> File(path).parentFile } ?: File(DEFAULT_LOG_DIRECTORY)
-        return File(directory, "hs_err_%p.log").absolutePath
+        return mirror?.let { path -> File(path).parentFile } ?: File(DEFAULT_LOG_DIRECTORY)
     }
 
     /**
