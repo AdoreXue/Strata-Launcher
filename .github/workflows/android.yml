@@ -122,12 +122,37 @@ jobs:
       - name: Verify signing key
         run: |
           APK=$(ls app-ui/build/outputs/apk/debug/*.apk | head -1)
-          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          FP=$("$APKSIGNER" verify --print-certs "$APK" \
-            | grep -m1 "Signer #1 certificate SHA-256 digest" | awk '{print $NF}')
-          echo "signer sha256: $FP"
-          EXPECTED=abef268e3d8eb01d4678cc3a1aa5c9105a6f09b8e1f10dcf1dcaa5a351807c76
-          [ "$FP" = "$EXPECTED" ] \
+          echo "apk: $APK"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          echo "apksigner: ${APKSIGNER:-<not found>}"
+
+          # Read the expected digest from the keystore we ship instead of trusting a copy of it,
+          # then pin it: a regenerated or lost strata-debug.jks must fail here, not on the phone.
+          EXPECTED=$(keytool -list -v -keystore signing/strata-debug.jks -alias strata \
+            -storepass strata-alpha 2>/dev/null \
+            | sed -n 's/.*SHA256:[[:space:]]*//p' | head -1 | tr -d ' :' | tr 'A-F' 'a-f')
+          echo "keystore sha256: ${EXPECTED:-<none>}"
+          [ -n "$EXPECTED" ] \
+            || { echo "::error::could not read a SHA-256 fingerprint from signing/strata-debug.jks"; exit 1; }
+          [ "$EXPECTED" = "abef268e3d8eb01d4678cc3a1aa5c9105a6f09b8e1f10dcf1dcaa5a351807c76" ] \
+            || { echo "::error::signing/strata-debug.jks is not the key the installed app already trusts"; exit 1; }
+
+          CERTS=""
+          if [ -n "$APKSIGNER" ]; then
+            CERTS=$("$APKSIGNER" verify --print-certs "$APK" 2>&1 || true)
+            echo "--- apksigner verify --print-certs ---"
+            printf '%s\n' "$CERTS"
+            echo "--------------------------------------"
+          fi
+          ACTUAL=$(printf '%s\n' "$CERTS" \
+            | sed -n 's/.*certificate SHA-256 digest:[[:space:]]*//Ip' | head -1 | tr -d ' :' | tr 'A-F' 'a-f')
+          if [ -z "$ACTUAL" ]; then
+            # Fallback: read the certificate straight out of the apk signature block.
+            ACTUAL=$(keytool -printcert -jarfile "$APK" 2>/dev/null \
+              | sed -n 's/.*SHA256:[[:space:]]*//p' | head -1 | tr -d ' :' | tr 'A-F' 'a-f')
+          fi
+          echo "apk signer sha256: ${ACTUAL:-<none>}"
+          [ "$ACTUAL" = "$EXPECTED" ] \
             || { echo "::error::apk is not signed with signing/strata-debug.jks (the phone would refuse the upgrade)"; exit 1; }
           echo "signing ok: $EXPECTED"
 
