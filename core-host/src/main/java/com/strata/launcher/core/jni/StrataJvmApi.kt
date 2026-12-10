@@ -33,4 +33,22 @@ interface StrataJvmApi {
      * nothing and reports success, so test fakes do not have to implement it.
      */
     fun startFileLog(path: String): Int = 0
+
+    /**
+     * Adds a second file for the kernel log sink lines: the user-visible mirror.
+     *
+     * The private launch file under filesDir already receives them, but nobody can read it on a
+     * device without root, so without this the native half of a failed launch is invisible.
+     * An empty path closes the mirror again. Returns 0 on success, a negative status otherwise.
+     */
+    fun startMirrorLog(path: String): Int = 0
+
+    /**
+     * Sends the process stdout/stderr to [path] before the VM boots.
+     *
+     * The booted JVM prints uncaught stack traces and JNI exception descriptions to fd 2, which is
+     * /dev/null on Android, so a failed `main` used to leave nothing behind. Call before jvmBoot.
+     * Returns 0 on success, a negative status otherwise.
+     */
+    fun redirectStdio(path: String): Int = 0
 }

@@ -73,6 +73,12 @@ object StrataNative : StrataJvmApi {
     /** Attaches the kernel log sink to [path]; the bridge keeps one FILE* per process. */
     override fun startFileLog(path: String): Int = guarded { nativeStartFileLog(path) }
 
+    /** Copies the kernel log lines into the user-visible mirror as well. Empty path closes it. */
+    override fun startMirrorLog(path: String): Int = guarded { nativeStartMirrorLog(path) }
+
+    /** Sends the process stdout/stderr to [path]; call before jvmBoot. */
+    override fun redirectStdio(path: String): Int = guarded { nativeRedirectStdio(path) }
+
     /** ABI version reported by the runtime, e.g. `"0.3.0"`, or null when unavailable. */
     override fun abiVersion(): String? = if (isAvailable) nativeAbiString() else null
 
@@ -112,6 +118,10 @@ object StrataNative : StrataJvmApi {
     private external fun nativeJvmShutdown(): Int
 
     private external fun nativeStartFileLog(path: String): Int
+
+    private external fun nativeStartMirrorLog(path: String): Int
+
+    private external fun nativeRedirectStdio(path: String): Int
 
     private external fun nativeAbiString(): String?
 }

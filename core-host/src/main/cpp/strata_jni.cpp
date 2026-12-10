@@ -143,6 +143,27 @@ int32_t openMirrorFile(const std::string& path) {
     return 0;
 }
 
+/*
+ * HotSpot writes System.err (and every uncaught stack trace, and ExceptionDescribe) to file
+ * descriptor 2, which is /dev/null inside an Android app. A failed main therefore left no trace
+ * anywhere: the launcher only sees the kernel's status code. Pointing fd 1 and 2 at a real file
+ * before the VM boots makes those Java-side diagnostics readable on the device.
+ */
+int32_t redirectStdio(const std::string& path) {
+    if (path.empty()) {
+        return kBridgeInvalidArgument;
+    }
+    FILE* out = ::freopen(path.c_str(), "a", stdout);
+    FILE* err = ::freopen(path.c_str(), "a", stderr);
+    if (out == nullptr || err == nullptr) {
+        LOGE("cannot redirect stdio to %s", path.c_str());
+        return kBridgeInvalidArgument;
+    }
+    setvbuf(stdout, nullptr, _IOLBF, 0);
+    setvbuf(stderr, nullptr, _IOLBF, 0);
+    return 0;
+}
+
 struct Abi {
     void* handle = nullptr;
     stratum_runtime_init_fn runtimeInit = nullptr;
@@ -369,6 +390,11 @@ JNIEXPORT jint JNICALL Java_com_strata_launcher_core_jni_StrataNative_nativeStar
 JNIEXPORT jint JNICALL Java_com_strata_launcher_core_jni_StrataNative_nativeStartMirrorLog(
         JNIEnv* env, jobject, jstring path) {
     return openMirrorFile(toStd(env, path));
+}
+
+JNIEXPORT jint JNICALL Java_com_strata_launcher_core_jni_StrataNative_nativeRedirectStdio(
+        JNIEnv* env, jobject, jstring path) {
+    return redirectStdio(toStd(env, path));
 }
 
 JNIEXPORT jstring JNICALL

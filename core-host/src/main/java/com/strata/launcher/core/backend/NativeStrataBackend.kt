@@ -281,6 +281,20 @@ class NativeStrataBackend(
         val file = trace?.currentFile() ?: return
         val status = api.startFileLog(file.absolutePath)
         if (status != 0) Log.w(TAG, "kernel log sink refused " + file.absolutePath + ": " + StrataStatus.describe(status))
+        val mirrorPath = trace?.mirrorPath
+        if (mirrorPath != null) {
+            val mirrorStatus = api.startMirrorLog(mirrorPath)
+            if (mirrorStatus != 0) {
+                trace?.log(TAG, "kernel mirror log refused " + mirrorPath + ": " + StrataStatus.describe(mirrorStatus))
+            }
+            /* The JVM prints uncaught stack traces to fd 2, which is /dev/null on Android; put them
+             * beside the trace so a failing main explains itself. */
+            val javaLog = File(mirrorPath).parentFile?.let { parent -> File(parent, "java.log") }
+            if (javaLog != null) {
+                val stdioStatus = api.redirectStdio(javaLog.absolutePath)
+                trace?.log(TAG, "jvm stdio -> " + javaLog.absolutePath + " (" + StrataStatus.describe(stdioStatus) + ")")
+            }
+        }
     }
 
     private fun clearSession() {
