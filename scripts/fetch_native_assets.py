@@ -64,7 +64,7 @@ REQUIRED_NATIVES = {
 PACKS = [
     # (asset name, release tag, kind)
     ("strata-lwjgl-3.3.1-arm64-v8a.zip", "lwjgl-3.3.1", "lwjgl"),
-    ("strata-native-arm64-v8a.zip", "native-0.3.1", "native"),
+    ("strata-native-arm64-v8a.zip", "native-0.3.2", "native"),
 ]
 
 
